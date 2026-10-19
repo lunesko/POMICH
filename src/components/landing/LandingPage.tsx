@@ -1,3 +1,4 @@
+import Icon from "../ui/Icon"
 import DirectoryList from "./DirectoryList"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
@@ -445,7 +446,7 @@ export default function LandingPage({
                 className="pomich-landing-header__menu-toggle"
                 style={{ width: 44, height: 44, border: "1px solid rgba(255,255,255,0.22)", borderRadius: 10, background: "rgba(255,255,255,0.1)", color: "#F8FAFC", fontSize: 22, fontWeight: 900, cursor: "pointer" }}
               >
-                {menuOpen ? "✕" : "☰"}
+                <Icon name={menuOpen ? "close" : "menu"} />
               </button>
             </div>
           ) : (
@@ -716,7 +717,7 @@ export default function LandingPage({
                 cursor: mapGeoStatus === "requesting" ? "wait" : "pointer",
               }}
             >
-              {mapGeoStatus === "requesting" ? "Визначаємо…" : mapGeoStatus === "success" ? "Моє місце ✓" : "Моє місце"}
+              <Icon name={mapGeoStatus === "success" ? "check" : "locate"} size={18} /> {mapGeoStatus === "requesting" ? "Визначаємо…" : "Моє місце"}
             </button>
           </div>
           <DirectoryList providers={mapProviders} />
@@ -737,7 +738,7 @@ export default function LandingPage({
           <div className="landing-faq pomich-landing-inner landing-reveal">
             {landingFaq.map(([q, a]) => (
               <details key={q} className="landing-faq__item">
-                <summary>{q}</summary>
+                <summary>{q}<Icon name="plus" size={18} className="landing-faq__expand" /><Icon name="minus" size={18} className="landing-faq__collapse" /></summary>
                 <p>{a}</p>
               </details>
             ))}
