@@ -39,6 +39,7 @@ class ProviderProfilePatch(RequestModel):
 
 class PresencePatch(RequestModel):
     status: Literal["online", "offline", "busy"]
+    etaMinutes: float | None = Field(default=None, ge=0, le=1440)
     location: Coordinates | None = None
 
 
