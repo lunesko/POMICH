@@ -10,3 +10,5 @@ psycopg[binary]==3.2.6
 geoalchemy2==0.17.1
 cryptography==50.0.2
 argon2-cffi==23.1.0
+# Transitive FastAPI dep; pin the CVE-2026-126360 fix.
+opentelemetry-api==1.45.2
