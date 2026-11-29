@@ -3756,7 +3756,7 @@ html.mobile-compact .pomich-tg-main {
 .pomich-landing .landing-map-frame .pomich-map-tools-panel {
   width: min(240px, calc(100vw - 48px));
   max-width: min(240px, calc(100vw - 48px));
-  max-height: min(52vh, 280px);
+  max-height: min(52vh, 280px, calc(100% - 20px));
   overflow-y: auto;
   pointer-events: auto;
 }
@@ -3789,7 +3789,6 @@ html.mobile-compact .pomich-tg-main {
   .pomich-landing .landing-map-frame .pomich-map-tools-panel {
     width: min(220px, calc(100vw - 32px));
     max-width: min(220px, calc(100vw - 32px));
-    max-height: min(48vh, 240px);
   }
   .pomich-landing .landing-map-geo-btn {
     left: 8px !important;
@@ -4595,7 +4594,7 @@ html.mobile-compact-xs .pomich-tg-main .pomich-ride-screen__map .leaflet-contain
     border-radius: 16px !important;
   }
   .pomich-landing .landing-map-frame .pomich-map-tools-panel {
-    max-height: min(62vh, 220px);
+    max-height: min(62vh, 220px, calc(100% - 20px));
     width: min(210px, calc(100vw - 28px));
     max-width: min(210px, calc(100vw - 28px));
   }
