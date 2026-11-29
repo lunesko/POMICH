@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 
 test("shared SVG assets render and FAQ shows exactly one expand or collapse icon", async ({ page }) => {
   await page.goto("/")
-  await page.getByRole("button", { name: "Зрозуміло", exact: true }).click()
+  await page.getByRole("button", { name: "Погоджуюсь", exact: true }).click()
 
   // A nonzero glyph box verifies that the external symbol was actually loaded,
   // rather than just checking that an empty SVG element exists in the DOM.
@@ -34,9 +34,9 @@ test("shared SVG assets render and FAQ shows exactly one expand or collapse icon
   await expect(question.locator(".landing-faq__collapse")).toBeHidden()
 })
 
-test("cookie notice has a bounded height and leaves the bottom action area clear", async ({ page }) => {
+test("legal consent notice has a bounded height and leaves the bottom action area clear", async ({ page }) => {
   await page.goto("/")
-  const notice = page.getByRole("complementary", { name: "Cookies та локальне сховище" })
+  const notice = page.getByRole("dialog", { name: "Угода та конфіденційність" })
   await expect(notice).toBeVisible()
   const box = await notice.boundingBox()
   const viewport = page.viewportSize()!
@@ -44,6 +44,6 @@ test("cookie notice has a bounded height and leaves the bottom action area clear
   expect(box!.height).toBeLessThan(viewport.height / 2)
   expect(box!.y).toBeGreaterThanOrEqual(0)
   expect(box!.y + box!.height).toBeLessThan(viewport.height - 72)
-  await page.getByRole("button", { name: "Зрозуміло", exact: true }).click()
+  await page.getByRole("button", { name: "Погоджуюсь", exact: true }).click()
   await expect(notice).toHaveCount(0)
 })
