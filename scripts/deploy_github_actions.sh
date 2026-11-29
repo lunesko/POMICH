@@ -128,9 +128,11 @@ remote_archive="/tmp/pomich-$POMICH_DEPLOY_SHA.tar.gz"
 echo "Uploading release archive"
 "${auth_prefix[@]}" scp "${scp_options[@]}" "$archive" "$POMICH_SSH_USER@$POMICH_SSH_HOST:$remote_archive"
 
+# Let Bash read the script on fd 3 so Docker and other children see EOF on stdin.
 echo "Deploying release on production"
 "${auth_prefix[@]}" ssh "${ssh_options[@]}" "$POMICH_SSH_USER@$POMICH_SSH_HOST" \
-  bash -s -- "$POMICH_REMOTE_DIR" "$POMICH_DEPLOY_SHA" "$POMICH_PUBLIC_URL" "$remote_archive" \
+  bash /dev/fd/3 "$POMICH_REMOTE_DIR" "$POMICH_DEPLOY_SHA" "$POMICH_PUBLIC_URL" "$remote_archive" '3<&0 </dev/null' \
   < scripts/deploy_remote.sh
 
+python3 scripts/check_release_assets.py "$POMICH_PUBLIC_URL" "$POMICH_DEPLOY_SHA"
 echo "Deployment $POMICH_DEPLOY_SHA completed"
