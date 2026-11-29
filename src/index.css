@@ -3715,6 +3715,7 @@ html.mobile-compact .pomich-tg-main {
 }
 .pomich-landing .landing-map-frame {
   position: relative;
+  isolation: isolate;
   width: 100%;
   max-width: 960px;
   margin-left: auto;
@@ -3744,7 +3745,6 @@ html.mobile-compact .pomich-tg-main {
 /* Filter chip/panel: top-right only — leave pin field open */
 .pomich-landing .landing-map-frame .pomich-map-tools-toggle,
 .pomich-landing .landing-map-frame .pomich-map-tools-panel {
-  z-index: 500;
   right: 10px;
   top: 10px;
   left: auto !important;
