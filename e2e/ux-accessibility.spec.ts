@@ -49,7 +49,7 @@ test("public landing fits the viewport and has no serious axe violations", async
     context.drawImage(image as HTMLImageElement, 0, 0)
     return context.getImageData(0, 0, 1, 1).data[3]
   })).toBe(0)
-  const notice = page.getByRole("complementary", { name: "Cookies та локальне сховище" })
+  const notice = page.getByRole("dialog", { name: "Угода та конфіденційність" })
   const primaryCta = page.getByRole("button", { name: "Потрібна допомога", exact: true }).first()
   const [noticeBox, ctaBox] = await Promise.all([notice.boundingBox(), primaryCta.boundingBox()])
   expect(noticeBox).not.toBeNull()
