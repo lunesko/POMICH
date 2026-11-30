@@ -5633,6 +5633,19 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "etaMinutes": {
+                    "anyOf": [
+                      {
+                        "maximum": 1440,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Etaminutes"
+                  },
                   "location": {
                     "anyOf": [
                       {
