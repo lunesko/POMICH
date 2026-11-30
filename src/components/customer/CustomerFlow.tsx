@@ -834,9 +834,9 @@ function LocationStep({
         </div>
       ) : null}
 
-      <div style={{ marginTop: 14 }}>
-        {isTelegram ? null : <PrimaryButton label="Підтвердити місце" onClick={onNext} disabled={outsideServiceArea} />}
       </div>
+      <div style={{ marginTop: 14 }}>
+        <PrimaryButton label="Підтвердити місце" onClick={onNext} disabled={outsideServiceArea} />
       </div>
     </RideScreen>
   )
@@ -905,7 +905,6 @@ function DestinationStep({
       destination={needsDestination ? destination : pickup}
       mapSubtitle={needsDestination ? "Оберіть точку на карті" : "Ваше місцезнаходження"}
       onPick={needsDestination ? onPick : undefined}
-      mapFocus={needsDestination}
       geoSpeedMps={geoSpeedMps}
     >
       <div data-sheet-peek>

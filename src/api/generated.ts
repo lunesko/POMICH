@@ -3924,6 +3924,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** Etaminutes */
+                    etaMinutes?: number | null;
                     location?: {
                         /** Lat */
                         lat: number;

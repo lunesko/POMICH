@@ -9,26 +9,35 @@ test('customer browser creates an order and observes real provider lifecycle', a
     localStorage.setItem('pomichCustomerId', customerId)
     localStorage.setItem('pomichActiveAppRole', 'customer')
     sessionStorage.setItem(`pomichDraft:${customerId}`, JSON.stringify({ savedAt: Date.now(),
-      screen: 'review', selectedService: 'battery', addressLabel: 'Uzhhorod, test location',
+      screen: 'location', selectedService: 'battery', addressLabel: 'Uzhhorod, test location',
       pickup: { lat: 48.6208, lng: 22.2879 },
       serviceDetails: { version: 1, service: 'battery', answers: { symptom: 'unknown', help: 'unknown' } },
     }))
   }, seed.customer.subjectId)
   // No route interception: browser, HTTP auth, application and PostgreSQL are real.
   await page.goto('/?role=customer')
-  const cookieNotice = page.getByRole('button', { name: 'Зрозуміло', exact: true })
+  const cookieNotice = page.getByRole('button', { name: 'Погоджуюсь', exact: true })
   if (await cookieNotice.isVisible()) await cookieNotice.click()
-  const created = page.waitForResponse(response => response.url().endsWith('/api/orders') && response.request().method() === 'POST')
-  await page.getByRole('button', { name: /Надіслати заявку|Викликати допомогу|Підтвердити виклик/ }).last().click()
-  const response = await created
-  expect(response.status()).toBe(201)
-  const order = await response.json()
+  await page.getByRole('button', { name: 'Підтвердити місце', exact: true }).click()
+  await page.getByRole('button', { name: 'Далі', exact: true }).click()
   const api = async (path: string, token: string, method = 'GET', body?: unknown) => page.evaluate(async ({ path, token, method, body }) => {
     const result = await fetch('/api' + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
     return { status: result.status, data: await result.json() }
   }, { path, token, method, body })
   const providerId = seed.provider.subjectId
+  const offline = await api(`/providers/${providerId}/presence`, seed.provider.accessToken, 'PATCH', { status: 'offline' })
+  expect(offline.status).toBe(200)
+  const created = page.waitForResponse(response => response.url().endsWith('/api/orders') && response.request().method() === 'POST')
+  await page.getByRole('button', { name: /Надіслати заявку|Викликати допомогу|Підтвердити виклик/ }).last().click()
+  const response = await created
+  expect(response.status()).toBe(201)
+  const order = await response.json()
+  const presence = await api(`/providers/${providerId}/presence`, seed.provider.accessToken, 'PATCH', {
+    status: 'online', location: { lat: 48.6209, lng: 22.2880 }, etaMinutes: 15,
+  })
+  expect(presence.status).toBe(200)
+  expect(presence.data.status).toBe('online')
   let offer: { id: string; orderId: string } | undefined
   await expect.poll(async () => {
     const offers = await api(`/providers/${providerId}/offers`, seed.provider.accessToken)

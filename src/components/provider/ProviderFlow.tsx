@@ -1712,8 +1712,6 @@ export default function ProviderFlow({
         setNearbyRequestPins([])
         setMapRequestPins([])
         setSelectedRequestPin(undefined)
-        setPresenceToast("Ви на лінії")
-        setStep("duty")
       } else {
         setIncomingOffers([])
         setNearbyRequestPins([])
@@ -1728,13 +1726,16 @@ export default function ProviderFlow({
           ? { etaMinutes: (fresh || providerProfile).etaMinutes }
           : {}),
       }, session.token)
+      if (nextDuty) {
+        setPresenceToast("Ви на лінії")
+        setStep("duty")
+      }
       setOnDuty(nextDuty)
       setDutySheetSnap(nextDuty ? "half" : "collapsed")
       setProviderProfile((profile) => ({ ...profile, ...updated, status: updated.status ?? (nextDuty ? "online" : "offline") }))
       if (nextDuty) setDutySheetSnap("half")
       else setDutySheetSnap("collapsed")
     } catch (error) {
-      setOnDuty(false)
       const detail = (error as { detail?: string }).detail
       const message =
         (typeof detail === "string" ? presenceErrorMessage(detail) : undefined) ||
