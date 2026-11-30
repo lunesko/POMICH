@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "format": "oxfmt",
     "test": "vitest run src",
+    "qa:device": "npm exec --yes --package=agent-device@0.21.45 -- agent-device",
     "test:e2e": "playwright test",
     "test:e2e:update": "playwright test --update-snapshots",
     "check:icons": "node scripts/check-ui-icons.mjs",

@@ -1,3 +1,4 @@
+import { openTelegramContact, telegramContactUrl } from "../../lib/telegramContact"
 import type { IconName } from "../../lib/icons"
 import { StatusPill } from "../ui/StatusPill"
 import { SecondaryButton } from "../ui/SecondaryButton"
@@ -198,12 +199,10 @@ function Timeline({ status }: { status: OrderStatus }) {
 }
 
 function ProviderCard({
-  orderId,
   eta,
   assignedProvider,
   fallbackName,
 }: {
-  orderId?: string
   eta?: number
   assignedProvider?: OrderResponse["assignedProvider"] | ProviderAvailability
   fallbackName?: string
@@ -218,7 +217,7 @@ function ProviderCard({
     )
   }
   const phone = cardProvider.phone
-  const telegram = cardProvider.telegram
+  const telegram = telegramContactUrl(cardProvider.telegram)
   const rating = cardProvider.rating
   const distanceKm = "distanceKm" in cardProvider && typeof cardProvider.distanceKm === "number" ? cardProvider.distanceKm : undefined
   const verificationStatus = "verificationStatus" in cardProvider ? cardProvider.verificationStatus : "verified"
@@ -249,7 +248,7 @@ function ProviderCard({
           <SecondaryButton
             label={<><Icon name="chat" size={18} /> Чат</>}
             onClick={() => {
-              window.open(`https://t.me/${telegram}${orderId ? `?start=order_${orderId}` : ""}`, "_blank", "noopener,noreferrer")
+              openTelegramContact(telegram)
             }}
           />
         ) : null}
@@ -1305,7 +1304,7 @@ function AcceptedStep({
       </div>
 
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} eta={eta} assignedProvider={assignedProvider} fallbackName={partnerName} />
+        <ProviderCard eta={eta} assignedProvider={assignedProvider} fallbackName={partnerName} />
         {order?.partnerPriceNote ? (
           <div style={{ background: "#EFF6FF", borderRadius: 18, padding: 14, color: "#1D4ED8", fontWeight: 800, fontSize: 13, lineHeight: 1.45 }}>
             Примітка партнера: {order.partnerPriceNote}
@@ -1325,7 +1324,7 @@ function AcceptedStep({
       </div>
       <div className="pomich-price-confirm-actions">
         <PrimaryButton label={confirming ? "Підтверджуємо…" : "Підтвердити ціну"} onClick={onConfirmPrice} loading={confirming} disabled={confirming || cancelling || typeof proposedPrice !== "number"} />
-        <SecondaryButton label="Зв'язатися" onClick={onContact} disabled={cancelling} />
+        <SecondaryButton label="Зв'язатися" onClick={onContact} disabled={cancelling || !(assignedProvider?.phone || telegramContactUrl(assignedProvider?.telegram))} />
         <SecondaryButton label={cancelling ? "Скасовуємо…" : "Скасувати заявку"} danger disabled={cancelling} onClick={onCancel} />
       </div>
       </div>
@@ -1357,7 +1356,7 @@ function AssignedStep({ orderId, status, order, pickup, destination, isTelegram,
       </div>
 
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} eta={eta} assignedProvider={assignedProvider} />
+        <ProviderCard eta={eta} assignedProvider={assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 14, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
         </div>
@@ -1401,7 +1400,7 @@ function TrackingStep({ orderId, status, order, pickup, destination, cancelError
         {eta ? <div style={{ background: "var(--pomich-accent-panel-bg)", color: "#fff", borderRadius: 999, padding: "9px 12px", fontWeight: 950 }}>{etaRangeLabel(eta)}</div> : null}
       </div>
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} eta={eta} assignedProvider={order?.assignedProvider} />
+        <ProviderCard eta={eta} assignedProvider={order?.assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 14, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
           {!eta && hasLiveLocation ? <div style={{ color: MUTED, fontSize: 12, marginTop: 8 }}>Дорожній маршрут зараз недоступний. Час прибуття уточнюється.</div> : null}
@@ -1430,7 +1429,7 @@ function ArrivedStep({ orderId, status, order, pickup, destination, cancelError,
         <StatusPill status={status} />
       </div>
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} assignedProvider={order?.assignedProvider} />
+        <ProviderCard assignedProvider={order?.assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 16, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
           <div style={{ marginTop: 16, fontWeight: 900, color: DARK }}>Партнер прибув на місце</div>
@@ -1455,7 +1454,7 @@ function InProgressStep({ orderId, status, order, pickup, destination, cancelErr
         <StatusPill status={status} />
       </div>
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} assignedProvider={order?.assignedProvider} />
+        <ProviderCard assignedProvider={order?.assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 16, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
           <div style={{ marginTop: 16, fontWeight: 900, color: DARK }}>Виконавець працює із заявкою</div>
@@ -2404,13 +2403,13 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
 
   const contactAssignedProvider = () => {
     const phone = currentOrder?.assignedProvider?.phone
-    const telegram = currentOrder?.assignedProvider?.telegram
+    const telegram = telegramContactUrl(currentOrder?.assignedProvider?.telegram)
     if (phone) {
       window.location.href = `tel:${phone}`
       return
     }
     if (telegram) {
-      window.location.href = `https://t.me/${telegram.replace(/^@/, "")}`
+      openTelegramContact(telegram)
     }
   }
 

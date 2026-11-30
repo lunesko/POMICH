@@ -54,3 +54,19 @@ The staging Playwright flow must pass end to end: Partner A online, Partner B on
 
 ## Next Architecture Step
 The app now uses normalized SQL runtime tables through `DATABASE_URL`, explicit schema migrations, SQL/PostGIS candidate matching, and a SQL transaction path for first-accept-wins. The next architecture step is running the same dispatch race gate against a real public staging origin and converting it into a browser-level Playwright release gate.
+
+### Android · Telegram Mini App
+
+На тестовом стенде использовать два тестовых Telegram-аккаунта с личными username
+и верифицированного партнёра. Для управления устройством доступен закреплённый
+CLI: `npm run qa:device -- devices --platform android` (требуется Android SDK/adb).
+Открыть Telegram на устройстве через `npm run qa:device -- open <app-id> --platform android --foreground`
+с идентификатором установленного приложения.
+
+- Партнёр выходит на линию. Клиент видит его на карте и создаёт заказ.
+- Партнёр принимает заказ, клиент подтверждает предложенную цену.
+- Из карточки заказа клиент открывает «Чат». Партнёр получает уникальную тестовую
+  фразу и отвечает. Оба сверяют адресата и ответ.
+- После закрытия и повторного открытия Mini App клиент видит тот же номер и статус заказа.
+- Зафиксировать сборку, модель Android и результат каждого шага. Проверка URL
+  в Playwright покрывает выбор адресата; доставку подтверждают на втором аккаунте.

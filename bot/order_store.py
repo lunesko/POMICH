@@ -1057,7 +1057,7 @@ def build_empty_provider_profile_shell(provider_id: str, store_path: Optional[Pa
         "vehicle": "",
         "plate": "",
         "city": city,
-        "telegram": "pomich_help_bot",
+        "telegram": "",
         "status": "offline",
         "verificationStatus": verification_status,
         "verification": verification,
@@ -2368,7 +2368,7 @@ def update_provider_profile(provider_id: str, data: Dict[str, Any], store_path: 
                 provider_store_path=store_path,
             )
             provider["phone"] = next_phone
-            provider["telegram"] = str(data.get("telegram") or provider.get("telegram") or "pomich_help_bot").strip()
+            provider["telegram"] = str(data.get("telegram") or provider.get("telegram") or "").strip()
             provider["vehicle"] = str(data.get("vehicle") or provider.get("vehicle") or "Автодопомога").strip()
             if data.get("vehicleMake") is not None:
                 provider["vehicleMake"] = str(data.get("vehicleMake") or "").strip()
@@ -2401,7 +2401,7 @@ def update_provider_profile(provider_id: str, data: Dict[str, Any], store_path: 
             provider_store_path=store_path,
         )
         provider["phone"] = next_phone
-        provider["telegram"] = str(data.get("telegram") or provider.get("telegram") or "pomich_help_bot").strip()
+        provider["telegram"] = str(data.get("telegram") or provider.get("telegram") or "").strip()
         provider["vehicle"] = str(data.get("vehicle") or provider.get("vehicle") or "Автодопомога").strip()
         if data.get("vehicleMake") is not None:
             provider["vehicleMake"] = str(data.get("vehicleMake") or "").strip()
@@ -2441,7 +2441,7 @@ def update_provider_profile(provider_id: str, data: Dict[str, Any], store_path: 
             "plate": normalize_ukraine_plate(str(data.get("plate") or "").strip()),
             "city": str(data.get("city") or "Ужгород").strip(),
             "phone": next_phone,
-            "telegram": str(data.get("telegram") or "pomich_help_bot").strip(),
+            "telegram": str(data.get("telegram") or "").strip(),
             "status": "offline",
             "etaMinutes": data.get("etaMinutes") or 15,
             "location": data.get("location") or {"lat": 48.6208, "lng": 22.2879},
@@ -2592,7 +2592,7 @@ def _update_provider_presence(provider_id: str, data: Dict[str, Any], store_path
             "vehicle": data.get("vehicle") or "Автодопомога",
             "plate": data.get("plate") or "",
             "phone": data.get("phone") or "",
-            "telegram": data.get("telegram") or "pomich_help_bot",
+            "telegram": data.get("telegram") or "",
             "status": status,
             "etaMinutes": data.get("etaMinutes") or 15,
             "location": data.get("location") or {"lat": 48.6208, "lng": 22.2879},
