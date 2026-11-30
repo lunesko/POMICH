@@ -1,4 +1,4 @@
-import ServiceIcon from "../ui/ServiceIcon"
+import { openTelegramContact, telegramContactUrl } from "../../lib/telegramContact"
 import { StatusPill } from "../ui/StatusPill"
 import { SecondaryButton } from "../ui/SecondaryButton"
 import { PrimaryButton } from "../ui/PrimaryButton"
@@ -32,7 +32,6 @@ import {
   type MapRequestPin,
   type OrderResponse,
   type ProviderAvailability,
-  type VerificationStatus,
 } from "../../api/client"
 import { isWithinUkraineServiceArea } from "../../lib/pomichDomain"
 import LazyRouteMap from "../map/LazyRouteMap"
@@ -53,8 +52,6 @@ import {
   providerPoint,
   resolvePartnerVehicleMake,
   orderStatusLabels,
-  verificationLabel,
-  verificationTone,
   type PartnerRegistrationForm,
   type Point,
   type OrderStatus,
@@ -109,16 +106,6 @@ import type { ServiceKey } from "../../lib/pomichDomain"
 import type { MapTileTheme } from "../../lib/theme"
 import { useConfirmDialog } from "../ui/ConfirmDialog"
 
-function VerificationPill({ status }: { status?: VerificationStatus }) {
-  const tone = verificationTone(status)
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 999, padding: "5px 9px", background: tone.background, color: tone.color, border: `1px solid ${tone.border}`, fontSize: 11, fontWeight: 900 }}>
-      <span style={{ width: 6, height: 6, borderRadius: 999, background: "currentColor" }} />
-      {verificationLabel(status)}
-    </span>
-  )
-}
-
 function SheetHeading({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <div>
@@ -136,7 +123,6 @@ const MUTED = "var(--pomich-muted)"
 const SUBTLE = "var(--pomich-subtle)"
 const CARD = "var(--pomich-card-bg)"
 const SURFACE_TONE = "var(--pomich-service-tone-default)"
-const SELECTED = "var(--pomich-selected-bg)"
 const GHOST = "var(--pomich-ghost-bg)"
 
 function resolveSessionProviderId(session: { providerId?: string; subjectId?: string }, fallback: string) {
@@ -170,67 +156,10 @@ function Timeline({ status }: { status: OrderStatus }) {
   )
 }
 
-function ProviderCard({
-  orderId,
-  eta,
-  assignedProvider,
-  fallbackName,
-}: {
-  orderId?: string
-  eta?: number
-  assignedProvider?: OrderResponse["assignedProvider"] | ProviderAvailability
-  fallbackName?: string
-}) {
-  const cardProvider = assignedProvider
-  if (!cardProvider) {
-    return (
-      <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 18, padding: 14 }}>
-        <div style={{ fontWeight: 900, color: DARK }}>{fallbackName ?? "Партнер прийняв заявку"}</div>
-        <div style={{ color: MUTED, fontWeight: 700, marginTop: 6, fontSize: 13 }}>Завантажуємо дані виконавця…</div>
-      </div>
-    )
-  }
-  const phone = cardProvider.phone
-  const telegram = cardProvider.telegram
-  const rating = cardProvider.rating
-  const distanceKm = "distanceKm" in cardProvider && typeof cardProvider.distanceKm === "number" ? cardProvider.distanceKm : undefined
-  const verificationStatus = "verificationStatus" in cardProvider ? cardProvider.verificationStatus : "verified"
-  const distanceLabel =
-    typeof distanceKm === "number"
-      ? distanceKm < 0.15
-        ? "Поруч із вами"
-        : `${distanceKm.toFixed(1)} км від вас`
-      : null
-  return (
-    <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 18, padding: 14, boxShadow: "0 8px 22px rgba(0,0,0,0.05)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <div style={{ width: 48, height: 48, borderRadius: 14, background: SELECTED, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}><ServiceIcon service="tow" size={30} /></div>
-          <div>
-            <div style={{ fontWeight: 900, color: DARK }}>{cardProvider.name ?? fallbackName ?? "Партнер"}</div>
-            <div style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>{[cardProvider.vehicle, cardProvider.plate].filter(Boolean).join(" · ") || "Дані авто уточнюються"}</div>
-            <div style={{ marginTop: 6 }}><VerificationPill status={verificationStatus} /></div>
-          </div>
-        </div>
-        {typeof rating === "number" ? <div style={{ textAlign: "right", fontWeight: 900, color: BRAND }}><Icon name="star" size={16} filled /> {rating}</div> : null}
-      </div>
-      <div style={{ display: "grid", gridTemplateColumns: phone && telegram ? "1fr 1fr" : "1fr", gap: 10, marginTop: 12 }}>
-        {phone ? (
-          <SecondaryButton label={<><Icon name="phone" size={18} /> Подзвонити</>} onClick={() => { window.location.href = `tel:${phone}` }} />
-        ) : null}
-        {telegram ? (
-          <SecondaryButton
-            label={<><Icon name="chat" size={18} /> Чат</>}
-            onClick={() => {
-              window.open(`https://t.me/${telegram}${orderId ? `?start=order_${orderId}` : ""}`, "_blank", "noopener,noreferrer")
-            }}
-          />
-        ) : null}
-      </div>
-      {eta ? <div style={{ marginTop: 10, color: MUTED, fontSize: 13, fontWeight: 700 }}>Прибуття приблизно за {eta} хв</div> : null}
-      {distanceLabel ? <div style={{ marginTop: 6, color: MUTED, fontSize: 13, fontWeight: 700 }}>{distanceLabel}</div> : null}
-    </div>
-  )
+function CustomerContact({ order }: { order?: OrderResponse }) {
+  const identity = order?.customerIdentity
+  const url = identity?.type === "telegram" ? telegramContactUrl(identity.username) : undefined
+  return url ? <SecondaryButton label="Чат із клієнтом" onClick={() => openTelegramContact(url)} /> : null
 }
 
 function ScreenLayout({ children, footer, className = "" }: { children: React.ReactNode; footer?: React.ReactNode; className?: string }) {
@@ -2279,6 +2208,7 @@ export default function ProviderFlow({
               <Timeline status="accepted" />
             </div>
           </div>
+          <CustomerContact order={activeOrder} />
           {offerError ? <div style={{ background: "var(--pomich-error-bg)", color: "var(--pomich-error-text)", borderRadius: 14, padding: 12, fontWeight: 800 }}>{offerError}</div> : null}
         </div>
       </ScreenLayout>
@@ -2314,7 +2244,7 @@ export default function ProviderFlow({
       >
         <Header title={activeStatus === "in_progress" ? "Допомога триває" : "Ви на місці"} subtitle="Клієнт бачить ваш статус у POMICH" status={activeStatus === "in_progress" ? "in_progress" : "arrived"} showThemeToggle={false} compactToggle />
         <div style={{ padding: "8px 16px 16px", display: "grid", gap: 12 }}>
-          <ProviderCard orderId={activeOrder?.id} assignedProvider={activeOrder?.assignedProvider ?? providerPresence} />
+          <CustomerContact order={activeOrder} />
           <div style={{ background: CARD, borderRadius: 18, border: `1px solid ${BORDER}`, padding: 14 }}>
             <Timeline status={activeStatus === "in_progress" ? "in_progress" : "arrived"} />
             <div style={{ fontWeight: 900, color: DARK, marginTop: 16 }}>Поточна дія</div>
@@ -2366,6 +2296,7 @@ export default function ProviderFlow({
       >
         <Header title="Маршрут до клієнта" subtitle={activeOrder?.id ? `Активне замовлення #${activeOrder.id}` : "Активне замовлення"} status={activeStatus === "en_route" ? "en_route" : "price_confirmed"} showThemeToggle={false} compactToggle />
         <div style={{ padding: "0 16px 16px", display: "grid", gap: 12 }}>
+          <CustomerContact order={activeOrder} />
           {routePickup ? (
             <LazyRouteMap
               pickup={routePickup}

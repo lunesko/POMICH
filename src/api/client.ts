@@ -192,6 +192,7 @@ async function fetchApi(input: RequestInfo | URL, init?: RequestInit, timeoutMs 
 }
 
 export interface OrderResponse {
+  customerIdentity?: CustomerIdentity
   serverTime?: string
   /** Local receipt time, never sent as order input. */
   receivedAt?: number

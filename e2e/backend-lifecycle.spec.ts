@@ -8,6 +8,8 @@ test('customer browser creates an order and observes real provider lifecycle', a
   await page.addInitScript(customerId => {
     localStorage.setItem('pomichCustomerId', customerId)
     localStorage.setItem('pomichActiveAppRole', 'customer')
+    if (sessionStorage.getItem('e2eDraftSeeded')) return
+    sessionStorage.setItem('e2eDraftSeeded', '1')
     sessionStorage.setItem(`pomichDraft:${customerId}`, JSON.stringify({ savedAt: Date.now(),
       screen: 'location', selectedService: 'battery', addressLabel: 'Uzhhorod, test location',
       pickup: { lat: 48.6208, lng: 22.2879 },
@@ -48,6 +50,16 @@ test('customer browser creates an order and observes real provider lifecycle', a
   if (!offer) throw new Error("worker did not create an offer")
   expect((await api(`/providers/${providerId}/offers/${offer.id}/accept`, seed.provider.accessToken, 'POST', { proposedPrice: 700 })).status).toBe(200)
   await expect(page.getByText(/700/).first()).toBeVisible({ timeout: 30_000 })
+  await page.reload()
+  await expect(page.getByText(`Замовлення #${order.id}`, { exact: true })).toBeVisible()
+  const chat = page.getByRole('button', { name: 'Чат', exact: true })
+  await expect(chat).toBeVisible()
+  // Capture the outbound recipient locally, without contacting a Telegram account.
+  const chatUrl = 'https://t.me/pomich_e2e_partner'
+  await page.route('https://t.me/**', route => route.fulfill({ body: 'Synthetic Telegram destination' }))
+  await chat.click()
+  await expect(page).toHaveURL(chatUrl)
+  await page.goBack()
   const confirmation = page.waitForResponse(response => response.url().endsWith(`/orders/${order.id}/confirm-price`))
   await page.getByRole('button', { name: /Підтвердити ціну/ }).click()
   expect((await confirmation).status()).toBe(200)
