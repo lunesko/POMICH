@@ -2,9 +2,12 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 import CustomerFlow from "./CustomerFlow"
-import { cancelOrder, getOrder, getCustomerOrders } from "../../api/client"
+import { cancelOrder, getOrder, getCustomerOrders, confirmCustomerVerificationCode } from "../../api/client"
 import { persistActiveOrder, readActiveOrder } from "../../lib/customerSession"
 import { requestCurrentPosition } from "../../lib/mapGeo"
+
+const verifiedProfile = { id: "recovery-client", name: "Тест", phone: "+380671112233", verificationStatus: "verified" as const }
+const session = vi.hoisted(() => vi.fn())
 
 vi.mock("../layout/RideScreen", async () => {
   const { createContext, useContext } = await import("react")
@@ -19,14 +22,15 @@ vi.mock("../layout/RideScreen", async () => {
 vi.mock("../../hooks/useTelegramUx", () => ({ useTelegramUx: () => ({ isTelegram: false }), useTelegramMainButton: () => undefined, useTelegramBackButton: () => undefined }))
 vi.mock("../ui/ConfirmDialog", () => ({ useConfirmDialog: () => async () => true }))
 vi.mock("../../lib/realtime", () => ({ subscribeOrderEvents: () => () => undefined }))
-vi.mock("../../lib/customerSession", async original => ({ ...await original<typeof import("../../lib/customerSession")>(), resolveCustomerAuthSession: async () => ({ customerId: "recovery-client", token: "test-token" }) }))
+vi.mock("../../lib/customerSession", async original => ({ ...await original<typeof import("../../lib/customerSession")>(), resolveCustomerAuthSession: session }))
 vi.mock("../../lib/reverseGeocode", () => ({ reverseGeocodeAddress: async () => "Ужгород", forwardGeocodeAddress: async () => null }))
 vi.mock("../../lib/syncProfileCityFromGeo", () => ({ syncProfileCityFromGeo: async () => undefined }))
 vi.mock("../../lib/mapGeo", async original => ({ ...await original<typeof import("../../lib/mapGeo")>(), canRequestGeoSilently: async () => true, requestCurrentPosition: vi.fn() }))
-vi.mock("../../api/client", async original => ({ ...await original<typeof import("../../api/client")>(), getOrder: vi.fn(), cancelOrder: vi.fn(), getCustomerOrders: vi.fn().mockResolvedValue([]), getSupportCases: async () => [], getMapProviders: async () => [] }))
+vi.mock("../../api/client", async original => ({ ...await original<typeof import("../../api/client")>(), confirmCustomerVerificationCode: vi.fn(), getOrder: vi.fn(), cancelOrder: vi.fn(), getCustomerOrders: vi.fn().mockResolvedValue([]), getSupportCases: async () => [], getMapProviders: async () => [] }))
 
 beforeEach(() => {
   vi.clearAllMocks()
+  session.mockResolvedValue({ customerId: verifiedProfile.id, token: "test-token", profile: verifiedProfile })
   vi.mocked(getCustomerOrders).mockResolvedValue([])
   localStorage.clear()
   sessionStorage.clear()
@@ -34,6 +38,19 @@ beforeEach(() => {
 })
 
 describe("customer failure recovery", () => {
+  it("requires verification before the pickup step and resumes the selected service after confirmation", async () => {
+    session.mockResolvedValue({ customerId: verifiedProfile.id, token: "test-token", profile: { ...verifiedProfile, verificationStatus: "pending" } })
+    vi.mocked(confirmCustomerVerificationCode).mockResolvedValue({ ok: true, profile: verifiedProfile })
+    render(<CustomerFlow />)
+    fireEvent.click((await screen.findAllByRole("button", { name: /Не заводиться/ }))[0]!)
+    expect(await screen.findByText("Контакт для заявки")).toBeVisible()
+    expect(screen.queryByText("Де ви зараз?")).toBeNull()
+    fireEvent.change(await screen.findByPlaceholderText("6 цифр"), { target: { value: "123456" } })
+    fireEvent.click(screen.getByRole("button", { name: "Підтвердити" }))
+    expect(await screen.findByRole("button", { name: "Підтвердити місце" })).toBeVisible()
+    expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("battery")
+  })
+
   it("retains an active order after a failed restore, then refreshes it when online", async () => {
     persistActiveOrder("PM-RECOVERY", "searching")
     vi.mocked(getOrder).mockRejectedValue(new Error("Network unavailable"))
@@ -69,7 +86,7 @@ describe("customer failure recovery", () => {
     const callbacks: Array<(point: { lat: number; lng: number }) => void> = []
     vi.mocked(requestCurrentPosition).mockImplementation(success => { callbacks.push(success) })
     render(<CustomerFlow />)
-    fireEvent.click(screen.getByRole("button", { name: "Use GPS" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Use GPS" }))
     expect(callbacks.length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole("button", { name: "Pick manual" }))
     await waitFor(() => expect(watched).toBeDefined())
