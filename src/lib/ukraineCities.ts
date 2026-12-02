@@ -78,10 +78,28 @@ export function validateServiceCity(raw: string): CityValidation {
   return { valid: true, value }
 }
 
-export function normalizeServiceCity(raw: string | undefined | null, fallback = DEFAULT_SERVICE_CITY): string {
+const LATIN_CITY_ALIASES: Record<string, UkraineServiceCity> = {
+  uzhhorod: "Ужгород", uzhgorod: "Ужгород", mukachevo: "Мукачево", berehove: "Берегове", beregovo: "Берегове",
+  kyiv: "Київ", kiev: "Київ", "bila tserkva": "Біла Церква", vinnytsia: "Вінниця", dnipro: "Дніпро",
+  zhytomyr: "Житомир", zaporizhzhia: "Запоріжжя", "ivano-frankivsk": "Івано-Франківськ", "kryvyi rih": "Кривий Ріг",
+  kropyvnytskyi: "Кропивницький", lutsk: "Луцьк", lviv: "Львів", mykolaiv: "Миколаїв", odesa: "Одеса", odessa: "Одеса",
+  poltava: "Полтава", rivne: "Рівне", sumy: "Суми", ternopil: "Тернопіль", kharkiv: "Харків", kherson: "Херсон",
+  khmelnytskyi: "Хмельницький", cherkasy: "Черкаси", chernivtsi: "Чернівці", chernihiv: "Чернігів",
+}
+
+/** Maps stored values such as "Uzhhorod" or "ужгород" to the dropdown city; "" when unknown. */
+export function canonicalServiceCity(raw: string | undefined | null): string {
   const value = String(raw || "").trim()
+  if (!value) return ""
   if (isUkraineServiceCity(value)) return value
-  return fallback
+  const lower = value.toLocaleLowerCase("uk")
+  const cyrillic = UKRAINE_SERVICE_CITIES.find((city) => city.toLocaleLowerCase("uk") === lower)
+  if (cyrillic) return cyrillic
+  return LATIN_CITY_ALIASES[value.toLowerCase().replace(/\s+/g, " ")] ?? ""
+}
+
+export function normalizeServiceCity(raw: string | undefined | null, fallback = DEFAULT_SERVICE_CITY): string {
+  return canonicalServiceCity(raw) || fallback
 }
 
 export interface ServiceCityCenter {

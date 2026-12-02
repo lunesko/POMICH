@@ -345,7 +345,7 @@ export function verificationLabel(status?: VerificationStatus): string {
 }
 
 export function verificationTone(status?: VerificationStatus): { background: string; color: string; border: string } {
-  if (status === "verified") return { background: "#E8F8F1", color: BRAND, border: "#BFEAD8" }
+  if (status === "verified") return { background: "#E8F8F1", color: "#0B7A4D", border: "#BFEAD8" }
   if (status === "pending") return { background: "#FFF7ED", color: "#B45309", border: "#FED7AA" }
   if (status === "rejected") return { background: "#FFF1F2", color: "#BE123C", border: "#FECDD3" }
   return { background: "#F3F4F6", color: "#6B7280", border: BORDER }

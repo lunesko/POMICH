@@ -13,6 +13,7 @@ import { OrderReviewDone, OrderReviewPanel, OrderReviewSkippedHint } from "../ui
 import { PrimaryButton } from "../ui/PrimaryButton"
 import { SecondaryButton } from "../ui/SecondaryButton"
 import { StatusPill } from "../ui/StatusPill"
+import { orderNumberLabel } from "../../lib/orderNumber"
 
 const CANCELLED_AUTO_DISMISS_SECONDS = 15
 
@@ -136,9 +137,9 @@ export function OrderFinalStep({
   const canContinue = !needsReview || reviewSubmitted
 
   return (
-    <RideScreen pickup={pickup} destination={destination} mapSubtitle={orderId ? `#${orderId}` : "POMICH"}>
+    <RideScreen pickup={pickup} destination={destination} mapSubtitle={orderId ? orderNumberLabel(orderId) : "POMICH"}>
       <div className="pomich-terminal-header">
-        <SheetHeading title={copy.title} subtitle={orderId ? `Замовлення #${orderId}` : "POMICH"} />
+        <SheetHeading title={copy.title} subtitle={orderId ? `Заявка ${orderNumberLabel(orderId)}` : "POMICH"} />
         <StatusPill status={status} />
       </div>
 
@@ -154,7 +155,7 @@ export function OrderFinalStep({
             {orderId ? (
               <div className="pomich-terminal-summary__row">
                 <span>Замовлення</span>
-                <strong>#{orderId}</strong>
+                <strong title={orderId}>{orderNumberLabel(orderId)}</strong>
               </div>
             ) : null}
             {amount ? (
@@ -195,7 +196,7 @@ export function OrderFinalStep({
             Нова заявка через {dismissCountdown} сек
           </div>
         ) : null}
-        {orderId && status !== "completed" ? <div className="pomich-terminal-card__meta">#{orderId}</div> : null}
+        {orderId && status !== "completed" ? <div className="pomich-terminal-card__meta">{orderNumberLabel(orderId)}</div> : null}
       </div>
 
       {needsReview && !reviewSubmitted && onSubmitReview ? (

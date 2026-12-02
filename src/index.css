@@ -164,7 +164,7 @@ html:not([data-pomich-theme]) {
   --pomich-service-pastel-ink: #1A2332;
   --pomich-sheet-handle: rgba(120, 140, 150, 0.55);
   --pomich-warn-bg: rgba(254, 243, 199, 0.88);
-  --pomich-warn-text: #B45309;
+  --pomich-warn-text: #92400E;
   --pomich-info-bg: rgba(219, 234, 254, 0.88);
   --pomich-info-text: #1D4ED8;
   --pomich-accent-panel-bg: rgba(17, 19, 21, 0.88);
@@ -5086,12 +5086,12 @@ html:not([data-pomich-theme]) select.pomich-form-input {
 .pomich-terminal-summary__row--accent {
   padding-top: 6px;
   border-top: 1px solid color-mix(in srgb, var(--pomich-border) 70%, transparent);
-  color: var(--pomich-brand);
+  color: var(--pomich-accent);
 }
 .pomich-terminal-summary__row--accent strong {
   font-size: 22px;
   font-weight: 950;
-  color: var(--pomich-brand);
+  color: var(--pomich-accent);
   letter-spacing: -0.02em;
 }
 .pomich-terminal-actions {
@@ -9088,3 +9088,79 @@ html.tg-compact .pomich-ride-screen__map .leaflet-top.leaflet-left {
 .pomich-cookie-notice button { min-height: 44px; }
 
 .pomich-problem-card__icon .pomich-service-icon-svg { width: 1.25rem; height: 1.25rem; }
+
+/* UX audit follow-ups (2026-12) */
+.pomich-disabled-reason,
+.pomich-sheet-status-text,
+.pomich-cabinet-note {
+  margin: 0;
+  color: var(--pomich-muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.pomich-disabled-reason {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--pomich-ghost-bg);
+  border: 1px solid var(--pomich-border);
+  color: var(--pomich-label);
+}
+a.pomich-flow-secondary-btn {
+  background: var(--pomich-card-bg);
+  color: var(--pomich-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.pomich-cabinet-chip-btn.is-danger {
+  color: var(--pomich-error-text);
+  border-color: var(--pomich-error-border);
+  background: var(--pomich-error-bg);
+}
+/* 44px hit areas without changing the visual size of compact controls */
+.pomich-app-header-chip,
+.pomich-app-header-menu-btn,
+.pomich-theme-toggle,
+.pomich-duty-toggle {
+  position: relative;
+}
+.pomich-app-header-chip::after,
+.pomich-app-header-menu-btn::after,
+.pomich-theme-toggle::after,
+.pomich-duty-toggle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+.pomich-terminal-summary__row--accent > span {
+  color: var(--pomich-label);
+}
+/* Contrast: brand green text on tinted chips is below 4.5:1, use a darker green in light theme */
+:root {
+  --pomich-accent-strong: #06603C;
+}
+[data-pomich-theme="dark"] {
+  --pomich-accent-strong: var(--pomich-accent);
+}
+.pomich-status-pill--active,
+.pomich-step-badge,
+.pomich-cabinet-line-pill[data-online="1"] {
+  color: var(--pomich-accent-strong);
+}
+.pomich-map-legend-title,
+.pomich-ride-screen--overlay .pomich-map-legend-box .pomich-map-legend-title,
+.pomich-map-legend-box--overlay .pomich-map-legend-title {
+  font-size: 11px;
+  color: var(--pomich-muted);
+}
+.pomich-cabinet-chip-btn--brand {
+  background: #0B7A4D;
+}

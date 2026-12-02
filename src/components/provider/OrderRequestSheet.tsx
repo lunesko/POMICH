@@ -138,7 +138,7 @@ export function OrderRequestSheet({
 
         <div ref={actionsRef} className="pomich-order-request-sheet__actions">
           <PrimaryButton
-            label={offerExpired ? "Час вийшов" : "ПРИЙНЯТИ З ЦІНОЮ"}
+            label={offerExpired ? "Час вийшов" : "Прийняти з ціною"}
             loadingLabel="Приймаємо…"
             loading={saving}
             onClick={handleAcceptClick}

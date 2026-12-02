@@ -1886,6 +1886,7 @@ export function RouteMap({
           <Marker
             position={toTuple(pickup)}
             icon={pickupIcon}
+            title={locationPickMode ? "Точка виклику — перетягніть, щоб уточнити" : "Точка виклику"}
             draggable={locationPickMode}
             eventHandlers={
               locationPickMode
@@ -1942,6 +1943,7 @@ export function RouteMap({
                   key={item.id}
                   position={toTuple(point)}
                   icon={liveProviderIcon}
+                  title="Партнер поруч"
                   eventHandlers={
                     onProviderSelect
                       ? {
@@ -1984,6 +1986,7 @@ export function RouteMap({
                   key={pin.offerId ?? pin.id}
                   position={toTuple(point)}
                   icon={requestIcon}
+                  title="Нова заявка"
                   zIndexOffset={1200}
                   eventHandlers={{
                     click: () => {
@@ -2057,7 +2060,7 @@ export function RouteMap({
 
         {!directoryOnly && destination ? (
 
-          <Marker position={toTuple(destination)} icon={destinationIcon}>
+          <Marker position={toTuple(destination)} icon={destinationIcon} title="Пункт призначення">
 
             <Popup>Пункт призначення</Popup>
 
@@ -2067,7 +2070,7 @@ export function RouteMap({
 
         {!directoryOnly && providerPosition ? (
 
-          <Marker position={toTuple(providerPosition)} icon={partnerIcon}>
+          <Marker position={toTuple(providerPosition)} icon={partnerIcon} title="Партнер">
 
             <Popup>
               {(providers ?? []).find(
@@ -2085,7 +2088,7 @@ export function RouteMap({
 
         {navOrigin && !userLocation ? (
 
-          <Marker position={toTuple(navOrigin)} icon={pickupIcon}>
+          <Marker position={toTuple(navOrigin)} icon={pickupIcon} title="Старт маршруту">
 
             <Popup>Старт маршруту</Popup>
 
@@ -2095,7 +2098,7 @@ export function RouteMap({
 
         {userLocation && !locationPickMode ? (
 
-          <Marker position={toTuple(userLocation)} icon={userLocationIcon}>
+          <Marker position={toTuple(userLocation)} icon={userLocationIcon} title="Ваше місцезнаходження">
 
             <Popup>Ваше місцезнаходження</Popup>
 

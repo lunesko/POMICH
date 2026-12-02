@@ -329,7 +329,14 @@ export function RideScreen({
           paddingTop: 0,
         }}
       >
-        <div className="pomich-sheet-handle" {...(mobileSheet && !fitSheetToContent ? handleProps : {})}>
+        <div
+          className="pomich-sheet-handle"
+          {...(mobileSheet && !fitSheetToContent ? handleProps : {})}
+          {...(mobileSheet && !fitSheetToContent && snap === "collapsed"
+            ? // The "Розгорнути" button inside is the accessible control; avoid nesting a role=button in a role=button.
+              { role: undefined, tabIndex: undefined, "aria-label": undefined, "aria-expanded": undefined }
+            : {})}
+        >
           <span className="pomich-sheet-handle__bar" aria-hidden="true" />
           {mobileSheet && !fitSheetToContent && snap === "collapsed" ? (
             <button
