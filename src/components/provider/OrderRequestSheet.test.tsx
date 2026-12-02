@@ -28,7 +28,7 @@ describe("OrderRequestSheet", () => {
           id: "ord-1",
           offerId: "of-1",
           service: "battery",
-          customerLocation: "Ужгород",
+          customerLocation: "   ",
           distanceKm: 1.2,
           etaMinutes: 8,
         }}
@@ -41,6 +41,7 @@ describe("OrderRequestSheet", () => {
       />,
     )
 
+    expect(screen.getByText("Адресу не вказано")).toBeVisible()
     expect(screen.getByRole("button", { name: /ПРИЙНЯТИ З ЦІНОЮ/i })).toBeInTheDocument()
     expect(screen.getByLabelText("Вартість послуги в гривнях")).toHaveValue("900")
 

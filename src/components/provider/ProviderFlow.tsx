@@ -109,6 +109,14 @@ import type { ServiceKey } from "../../lib/pomichDomain"
 import type { MapTileTheme } from "../../lib/theme"
 import { useConfirmDialog } from "../ui/ConfirmDialog"
 
+const providerStatusConfirmations = {
+  en_route: { title: "Виїжджаєте до клієнта?", description: "Клієнт побачить, що ви вже в дорозі.", confirmLabel: "Виїжджаю" },
+  arrived: { title: "Ви вже на місці?", description: "Клієнт побачить, що ви прибули за адресою заявки.", confirmLabel: "Я на місці" },
+  in_progress: { title: "Почати роботу?", description: "Клієнт побачить, що ви розпочали роботу.", confirmLabel: "Почати роботу" },
+  completed: { title: "Завершити замовлення?", description: "Підтвердьте, що допомогу надано. Після завершення відновити замовлення неможливо.", confirmLabel: "Завершити замовлення" },
+  cancelled: { title: "Скасувати заявку?", description: "Клієнт одразу побачить скасування та отримає сповіщення.", confirmLabel: "Скасувати заявку", cancelLabel: "Продовжити роботу", danger: true },
+} as const
+
 function VerificationPill({ status }: { status?: VerificationStatus }) {
   const tone = verificationTone(status)
   return (
@@ -1341,8 +1349,10 @@ export default function ProviderFlow({
     setOfferError("Телефон клієнта буде доступний після прийняття заявки.")
   }
 
-  const advanceProviderOrder = async (nextStatus: OrderStatus) => {
+  const advanceProviderOrder = async (nextStatus: keyof typeof providerStatusConfirmations) => {
     if (!activeOrder?.id || orderAdvancing) return
+    const confirmed = await confirm(providerStatusConfirmations[nextStatus])
+    if (!confirmed) return
     setOrderAdvancing(true)
     setOfferError(undefined)
     try {
@@ -1380,19 +1390,6 @@ export default function ProviderFlow({
     } finally {
       setOrderAdvancing(false)
     }
-  }
-
-  const cancelActiveOrder = async () => {
-    if (!activeOrder?.id || orderAdvancing) return
-    const confirmed = await confirm({
-      title: "Скасувати заявку?",
-      description: "Клієнт одразу побачить скасування та отримає сповіщення.",
-      confirmLabel: "Скасувати заявку",
-      cancelLabel: "Продовжити роботу",
-      danger: true,
-    })
-    if (!confirmed) return
-    await advanceProviderOrder("cancelled")
   }
 
   const updateRegistrationForm = (patch: Partial<PartnerRegistrationForm>) => {
@@ -2258,7 +2255,7 @@ export default function ProviderFlow({
             danger
             disabled={orderAdvancing}
             onClick={() => {
-              void cancelActiveOrder()
+              void advanceProviderOrder("cancelled")
             }}
           />
         }
@@ -2295,18 +2292,16 @@ export default function ProviderFlow({
             <PrimaryButton
               label={activeStatus === "arrived" ? "ПОЧАТИ РОБОТУ" : "ЗАВЕРШИТИ"}
               loading={orderAdvancing}
+              disabled={!activeOrder?.id}
               loadingLabel={activeStatus === "arrived" ? "Починаємо…" : "Завершуємо…"}
-              onClick={() => {
-                if (activeOrder) void advanceProviderOrder(nextStatus)
-                else setStep("completed")
-              }}
+              onClick={() => void advanceProviderOrder(nextStatus)}
             />
             <SecondaryButton
               label={orderAdvancing ? "Скасовуємо…" : "Скасувати заявку"}
               danger
               disabled={orderAdvancing}
               onClick={() => {
-                void cancelActiveOrder()
+                void advanceProviderOrder("cancelled")
               }}
             />
           </>
@@ -2347,18 +2342,15 @@ export default function ProviderFlow({
               label={activeStatus === "en_route" ? "Я НА МІСЦІ" : "ЇДУ ДО КЛІЄНТА"}
               loading={orderAdvancing}
               loadingLabel={activeStatus === "en_route" ? "Оновлюємо…" : "Виїжджаємо…"}
-              disabled={activeStatus === "accepted"}
-              onClick={() => {
-                if (activeOrder) void advanceProviderOrder(nextStatus)
-                else setStep("arrived")
-              }}
+              disabled={!activeOrder?.id || activeStatus === "accepted"}
+              onClick={() => void advanceProviderOrder(nextStatus)}
             />
             <SecondaryButton
               label={orderAdvancing ? "Скасовуємо…" : "Скасувати заявку"}
               danger
               disabled={orderAdvancing}
               onClick={() => {
-                void cancelActiveOrder()
+                void advanceProviderOrder("cancelled")
               }}
             />
           </>

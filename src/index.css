@@ -4958,6 +4958,7 @@ html:not([data-pomich-theme]) select.pomich-form-input {
   cursor: pointer;
 }
 .pomich-terminal-header {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -5055,6 +5056,7 @@ html:not([data-pomich-theme]) select.pomich-form-input {
   -webkit-backdrop-filter: none;
 }
 .pomich-terminal-summary {
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 16px;
   display: grid;
   gap: 8px;
@@ -5074,6 +5076,9 @@ html:not([data-pomich-theme]) select.pomich-form-input {
   color: var(--pomich-muted);
 }
 .pomich-terminal-summary__row strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
   font-size: 15px;
   font-weight: 950;
   color: var(--pomich-text);
