@@ -17,6 +17,7 @@ import { PrimaryButton } from "../ui/PrimaryButton"
 import { ThemeToggle } from "../ui/ThemeToggle"
 
 interface ClientLoginScreenProps {
+  role?: "customer" | "provider"
   saving?: boolean
   error?: string
   onSubmit: (session: AuthSession) => void
@@ -39,7 +40,7 @@ function LoginScreenHeader({ onBack }: { onBack?: () => void }) {
         ) : null}
         <div>
           <div className="pomich-header-title">Увійти</div>
-          <div className="pomich-header-subtitle">Код надійде у Telegram за номером телефону</div>
+          <div className="pomich-header-subtitle">Вхід за кодом із Telegram</div>
         </div>
       </div>
       <ThemeToggle compact />
@@ -56,7 +57,8 @@ function isOtpSendLimitError(error: unknown): boolean {
   return /send_cooldown|rate_limit|забагато спроб|уже надіслано|429/i.test(message)
 }
 
-export default function ClientLoginScreen({ saving, error: externalError, onSubmit, onRegister, onBack }: ClientLoginScreenProps) {
+export default function ClientLoginScreen({ role = "customer", saving, error: externalError, onSubmit, onRegister, onBack }: ClientLoginScreenProps) {
+  const botUsername = role === "provider" ? "pomich_help_bot" : "pomich_ua_bot"
   const [rememberMe, setRememberMe] = useState(false)
   const [phone, setPhone] = useState("")
   const [code, setCode] = useState("")
@@ -126,7 +128,7 @@ export default function ClientLoginScreen({ saving, error: externalError, onSubm
     setError(undefined)
     setSending(true)
     try {
-      const response = await sendCustomerPhoneLoginCode(validation.e164)
+      const response = await sendCustomerPhoneLoginCode(validation.e164, role)
       openCodeEntry({
         expiresAt: response.expiresAt,
         cooldownSeconds: response.cooldownSeconds ?? 45,
@@ -249,9 +251,15 @@ export default function ClientLoginScreen({ saving, error: externalError, onSubm
         </label>
       ) : (
         <p className="pomich-cabinet-help-text" style={{ margin: 0 }}>
-          Введіть номер і натисніть «Надіслати код». Код прийде в @pomich_ua_bot.
+          Введіть номер і натисніть «Надіслати код».
         </p>
       )}
+
+      <p className="pomich-cabinet-help-text" style={{ margin: 0 }}>
+        {!awaitingCode ? "Якщо ще не користувалися ботом, відкрийте " : "Не отримали код? Відкрийте "}
+        <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer">@{botUsername}</a>
+        {awaitingCode ? ", натисніть «Старт», поверніться сюди й надішліть код повторно." : " та натисніть «Старт»."}
+      </p>
 
       {expiresAt && countdown > 0 ? (
         <div className="pomich-otp-countdown">Код дійсний {formatCountdown(countdown)}</div>

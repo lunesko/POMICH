@@ -206,7 +206,7 @@ def customer_verify_send(
             channel,
             phone=payload.get("phone"),
             email=payload.get("email"),
-            preferred_bot_kind=preferred_bot_kind or None,
+            preferred_bot_kind=normalize_telegram_bot_kind(preferred_bot_kind) or "customer",
             send_reason="auth/customer/verify/send",
         )
     except OtpVerificationError as exc:
@@ -238,6 +238,7 @@ def customer_phone_login_send(payload: dict) -> dict:
         return send_customer_verification_code(
             customer_id,
             "telegram",
+            preferred_bot_kind=normalize_telegram_bot_kind(payload.get("telegramBotKind")) or "customer",
             send_reason="auth/customer/phone/login/send",
         )
     except OtpVerificationError as exc:

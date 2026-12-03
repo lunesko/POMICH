@@ -301,6 +301,42 @@ describe("mapGeo", () => {
     expect(readRememberedGeoPermission()).toBe("granted")
   })
 
+  it("retries a coarse desktop fix and only sets the marker from the precise fresh result", () => {
+    const getCurrentPosition = vi.fn((success: PositionCallback, _error?: PositionErrorCallback, _options?: PositionOptions) => {
+      const first = getCurrentPosition.mock.calls.length === 1
+      success({ coords: {
+        latitude: first ? 50.45 : 48.62, longitude: first ? 30.52 : 22.28,
+        accuracy: first ? 2400 : 24,
+      } } as GeolocationPosition)
+    })
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } })
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    requestCurrentPosition(onSuccess, onError, { mode: "explicit" })
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2)
+    expect(getCurrentPosition.mock.calls[1]?.[2]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 })
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith({ lat: 48.62, lng: 22.28 })
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  it("keeps the last accurate live marker when a network fix is too coarse", () => {
+    expect(shouldAcceptGeoUpdate({ lat: 48.62, lng: 22.28 }, { lat: 50.45, lng: 30.52 }, 2400)).toBe(false)
+    expect(shouldAcceptGeoUpdate({ lat: 48.62, lng: 22.28 }, { lat: 48.63, lng: 22.29 }, 24)).toBe(true)
+  })
+
+  it("does not restore a cached pin as a new position when the desktop fix stays coarse", () => {
+    writeCachedGeoPosition({ lat: 49.99, lng: 36.23 })
+    const getCurrentPosition = vi.fn((success: PositionCallback) => {
+      success({ coords: { latitude: 50.45, longitude: 30.52, accuracy: 2400 } } as GeolocationPosition)
+    })
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } })
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    requestCurrentPosition(onSuccess, onError, { mode: "explicit" })
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/неточне.*вручну/i), "unavailable")
+  })
+
   it("explicit mode races browser GPS with Telegram LocationManager; LM does not sticky-grant", () => {
     const getCurrentPosition = vi.fn()
     vi.stubGlobal("navigator", {

@@ -86,13 +86,27 @@ def _legacy_bot_token() -> str | None:
     return (os.getenv("VITE_TELEGRAM_BOT_TOKEN") or "").strip() or None
 
 
+def _dedicated_token_for_kind(kind: TelegramBotKind) -> str | None:
+    return (os.getenv(f"TELEGRAM_{kind.upper()}_BOT_TOKEN") or "").strip() or None
+
+
 def _token_for_kind(kind: TelegramBotKind) -> str | None:
-    if kind == "customer":
-        dedicated = (os.getenv("TELEGRAM_CUSTOMER_BOT_TOKEN") or "").strip()
-    else:
-        dedicated = (os.getenv("TELEGRAM_PROVIDER_BOT_TOKEN") or "").strip()
+    return _dedicated_token_for_kind(kind) or _legacy_bot_token()
+
+
+def get_telegram_otp_bot_token(kind: TelegramBotKind) -> str | None:
+    """Resolve OTP credentials without substituting another role's bot."""
+    dedicated = _dedicated_token_for_kind(kind)
+    other = _dedicated_token_for_kind("provider" if kind == "customer" else "customer")
     if dedicated:
+        # Telegram token prefixes identify the bot, even if its key was rotated.
+        if other and dedicated.split(":", 1)[0] == other.split(":", 1)[0]:
+            return None
         return dedicated
+    runtime = (os.getenv("POMICH_RUNTIME") or os.getenv("VITE_APP_ENV") or "dev").strip().lower()
+    if other or runtime in {"prod", "production"}:
+        return None
+    # Explicitly retain single-bot compatibility only for local development.
     return _legacy_bot_token()
 
 

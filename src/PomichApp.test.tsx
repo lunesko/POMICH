@@ -225,6 +225,27 @@ describe('POMICH role-based flows', () => {
     expect(screen.getByText('Стартер мовчить')).toBeInTheDocument()
   }, 15000)
 
+  it.each([
+    ['Евакуатор', 'tow'],
+    ['Акумулятор', 'battery'],
+    ['Шиномонтаж', 'wheel'],
+    ['Пальне', 'fuel'],
+    ['Відкрити авто', 'lockout'],
+    ['Механік на дорозі', 'mechanic'],
+  ])('opens %s from the landing card with its service already selected', async (label, service) => {
+    const user = userEvent.setup()
+    renderApp()
+    const card = await screen.findByRole('button', { name: new RegExp('^' + label) })
+    card.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('button', { name: 'Підтвердити місце' })).toBeVisible()
+    await waitFor(() => {
+      expect(Object.keys(sessionStorage).filter(key => key.startsWith('pomichDraft:')).some(key =>
+        JSON.parse(sessionStorage.getItem(key)!).selectedService === service,
+      )).toBe(true)
+    })
+  })
+
   async function openCustomerHome(user: ReturnType<typeof userEvent.setup>) {
     renderApp()
     await user.click(await screen.findByRole('button', { name: /Зареєструватися/i }))
@@ -438,7 +459,7 @@ describe('POMICH role-based flows', () => {
     renderApp()
     await user.click(await screen.findByRole('button', { name: /^Увійти$/i }))
 
-    expect(await screen.findByText(/Код надійде у Telegram/i)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '@pomich_ua_bot' })).toHaveAttribute('href', 'https://t.me/pomich_ua_bot')
     expect(screen.queryByText('Реєстрація клієнта')).not.toBeInTheDocument()
   })
 
@@ -488,7 +509,7 @@ describe('POMICH role-based flows', () => {
     renderApp()
     await user.click(await screen.findByRole('button', { name: /^Увійти$/i }))
 
-    expect(await screen.findByText(/Код надійде у Telegram/i)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '@pomich_ua_bot' })).toHaveAttribute('href', 'https://t.me/pomich_ua_bot')
     expect(screen.queryByText('Реєстрація клієнта')).not.toBeInTheDocument()
   })
 
@@ -1528,6 +1549,7 @@ describe('POMICH role-based flows', () => {
 
     vi.stubGlobal('fetch', mockRegisteredCustomerFetch((url, init) => {
       if (url.includes('/auth/customer/phone/login/send')) {
+        expect(JSON.parse(String(init?.body))).toMatchObject({ telegramBotKind: 'provider' })
         return Promise.resolve({
           ok: true,
           json: async () => ({ ok: true, channel: 'telegram', expiresAt: new Date(Date.now() + 600000).toISOString() }),
@@ -1614,6 +1636,7 @@ describe('POMICH role-based flows', () => {
     // Landing «Партнер» must open phone login (not blank registration).
     await user.click(screen.getAllByRole('button', { name: /Надаю послуги/i })[0])
     expect(await screen.findByText('Увійти')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '@pomich_help_bot' })).toHaveAttribute('href', 'https://t.me/pomich_help_bot')
     expect(screen.queryByText(/Реєстрація партнера/i)).not.toBeInTheDocument()
 
     const phoneInput = document.querySelector('input[type="tel"]') as HTMLInputElement

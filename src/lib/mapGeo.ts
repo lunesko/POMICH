@@ -63,6 +63,23 @@ export const GEO_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000
 export const GEO_BROWSER_MAX_AGE_AUTO_MS = 15 * 60 * 1000
 
 const EARTH_RADIUS_M = 6371000
+// A city-level IP/Wi-Fi estimate must not be presented as a roadside pickup pin.
+const MAP_MAX_PICKUP_ACCURACY_M = 250
+const GEO_IMPRECISE_MESSAGE =
+  "Браузер визначив лише неточне місцезнаходження. Оберіть точку на карті вручну."
+
+function isMapGeoPoint(point: GeoPoint): boolean {
+  // Leaflet/Web Mercator cannot display the poles; do not silently clamp a GPS fix.
+  return Number.isFinite(point.lat) && Math.abs(point.lat) <= 85.05112878 &&
+    Number.isFinite(point.lng) && Math.abs(point.lng) <= 180
+}
+
+function usableBrowserGeoPoint(position: GeolocationPosition): GeoPoint | null {
+  const { latitude, longitude, accuracy } = position.coords
+  const point = { lat: latitude, lng: longitude }
+  return isMapGeoPoint(point) && Number.isFinite(accuracy) && accuracy >= 0 &&
+    accuracy <= MAP_MAX_PICKUP_ACCURACY_M ? point : null
+}
 
 const SHEET_SELECTOR =
   ".pomich-ride-screen--overlay .pomich-sheet-panel--bottom, .pomich-ride-screen .pomich-sheet-panel--bottom"
@@ -100,6 +117,8 @@ export function shouldAcceptGeoUpdate(
   to: GeoPoint,
   accuracyM?: number | null,
 ): boolean {
+  if (!isMapGeoPoint(to) || (typeof accuracyM === "number" &&
+    (!Number.isFinite(accuracyM) || accuracyM < 0 || accuracyM > MAP_MAX_PICKUP_ACCURACY_M))) return false
   const accuracy =
     typeof accuracyM === "number" && Number.isFinite(accuracyM) && accuracyM > 0
       ? accuracyM
@@ -196,7 +215,7 @@ export function readCachedGeoPosition(maxAgeMs = GEO_CACHE_MAX_AGE_MS): GeoPoint
     const lat = Number(parsed.lat)
     const lng = Number(parsed.lng)
     const at = Number(parsed.at)
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null
+    if (!isMapGeoPoint({ lat, lng })) return null
     // Missing/invalid `at` is treated as expired so corrupt entries cannot stick forever.
     if (!Number.isFinite(at) || (maxAgeMs > 0 && Date.now() - at > maxAgeMs)) return null
     return { lat, lng }
@@ -207,7 +226,7 @@ export function readCachedGeoPosition(maxAgeMs = GEO_CACHE_MAX_AGE_MS): GeoPoint
 
 export function writeCachedGeoPosition(point: GeoPoint): void {
   if (typeof window === "undefined") return
-  if (!Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return
+  if (!isMapGeoPoint(point)) return
   try {
     window.localStorage.setItem(
       GEO_POSITION_STORAGE_KEY,
@@ -427,6 +446,12 @@ export function requestCurrentPosition(
     return
   }
 
+  const acceptAutoPosition = (position: GeolocationPosition, current?: GeoPoint | null) => {
+    const point = usableBrowserGeoPoint(position)
+    if (point) finishGeoSuccess(point, onSuccess)
+    else if (!current) onError(GEO_IMPRECISE_MESSAGE, "unavailable")
+  }
+
   if (mode === "auto") {
     const remembered = readRememberedGeoPermission()
     const cached = readCachedGeoPosition()
@@ -437,7 +462,8 @@ export function requestCurrentPosition(
         if (state === "granted") {
           navigator.geolocation.getCurrentPosition(
             (position) => {
-              finishGeoSuccess({ lat: position.coords.latitude, lng: position.coords.longitude }, onSuccess)
+              if (cached && !usableBrowserGeoPoint(position)) onSuccess(cached)
+              else acceptAutoPosition(position)
             },
             (error) => {
               const classified = classifyGeolocationError(error)
@@ -474,12 +500,7 @@ export function requestCurrentPosition(
       void resolveGeoPermission().then((state) => {
         if (state !== "granted") return
         navigator.geolocation.getCurrentPosition(
-          (position) => {
-            finishGeoSuccess(
-              { lat: position.coords.latitude, lng: position.coords.longitude },
-              onSuccess,
-            )
-          },
+          (position) => acceptAutoPosition(position, cached),
           () => undefined,
           { enableHighAccuracy: false, timeout: 8000, maximumAge: GEO_BROWSER_MAX_AGE_AUTO_MS },
         )
@@ -495,9 +516,7 @@ export function requestCurrentPosition(
     void resolveGeoPermission().then((state) => {
       if (state === "granted") {
         navigator.geolocation.getCurrentPosition(
-          (position) => {
-            finishGeoSuccess({ lat: position.coords.latitude, lng: position.coords.longitude }, onSuccess)
-          },
+          (position) => acceptAutoPosition(position),
           (error) => {
             const classified = classifyGeolocationError(error)
             if (classified.kind === "permission-denied") writeRememberedGeoPermission("denied")
@@ -607,54 +626,59 @@ export function requestCurrentPosition(
     const telegramWebView = isTelegramMiniApp()
     const firstOptions: PositionOptions = telegramWebView
       ? { enableHighAccuracy: false, timeout: 8000, maximumAge: 15_000 }
-      : { enableHighAccuracy: true, timeout: 10000, maximumAge: 15_000 }
+      : { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     const fallbackOptions: PositionOptions = telegramWebView
       ? { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-      : { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 }
+      : { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 }
+
+    const failBrowser = (error: GeolocationPositionError, canRestoreCache: boolean) => {
+      const failure = classifyGeolocationError(error)
+      if (failure.kind !== "permission-denied" && canRestoreCache && telegramWebView && !options.requireFresh) {
+        const cached = readCachedGeoPosition()
+        if (cached) {
+          settleSuccess(cached, false)
+          markBrowserDone()
+          return
+        }
+      }
+      markBrowserDone(failure)
+    }
+
+    const retryBrowser = (afterCoarseFix: boolean) => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const point = usableBrowserGeoPoint(position)
+          if (!point) {
+            markBrowserDone({ message: GEO_IMPRECISE_MESSAGE, kind: "unavailable" })
+            return
+          }
+          settleSuccess(point, true)
+          markBrowserDone()
+        },
+        (error) => {
+          if (afterCoarseFix && error.code !== error.PERMISSION_DENIED) {
+            markBrowserDone({ message: GEO_IMPRECISE_MESSAGE, kind: "unavailable" })
+            return
+          }
+          failBrowser(error, !afterCoarseFix)
+        },
+        afterCoarseFix ? { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 } : fallbackOptions,
+      )
+    }
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        settleSuccess(
-          { lat: position.coords.latitude, lng: position.coords.longitude },
-          true,
-        )
-        markBrowserDone()
-      },
-      (firstError) => {
-        if (firstError.code === firstError.PERMISSION_DENIED) {
-          markBrowserDone({
-            message:
-              "Доступ до геолокації заборонено. Дозвольте доступ у налаштуваннях браузера або Telegram; повторіть визначення місця чи виберіть точку вручну.",
-            kind: "permission-denied",
-          })
+        const point = usableBrowserGeoPoint(position)
+        if (!point) {
+          retryBrowser(true)
           return
         }
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            settleSuccess(
-              { lat: position.coords.latitude, lng: position.coords.longitude },
-              true,
-            )
-            markBrowserDone()
-          },
-          (retryError) => {
-            const classified = classifyGeolocationError(retryError)
-            const cachedFallback = readCachedGeoPosition()
-            if (cachedFallback && !options.requireFresh && classified.kind !== "permission-denied") {
-              settleSuccess(cachedFallback, false)
-              markBrowserDone()
-              return
-            }
-            markBrowserDone({
-              message:
-                classified.kind === "permission-denied"
-                  ? "Доступ до геолокації заборонено. Дозвольте доступ у налаштуваннях браузера або Telegram; повторіть визначення місця чи виберіть точку вручну."
-                  : classified.message,
-              kind: classified.kind,
-            })
-          },
-          fallbackOptions,
-        )
+        settleSuccess(point, true)
+        markBrowserDone()
+      },
+      (error) => {
+        if (error.code === error.PERMISSION_DENIED) failBrowser(error, false)
+        else retryBrowser(false)
       },
       firstOptions,
     )

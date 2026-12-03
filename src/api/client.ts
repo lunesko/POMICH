@@ -1025,11 +1025,11 @@ export async function confirmCustomerVerificationCode(payload: { code: string },
   return response.json() as Promise<CustomerVerifyConfirmResponse>
 }
 
-export async function sendCustomerPhoneLoginCode(phone: string) {
+export async function sendCustomerPhoneLoginCode(phone: string, telegramBotKind: "customer" | "provider" = "customer") {
   const response = await fetchApi(`${getBaseUrl()}/auth/customer/phone/login/send`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify({ phone, telegramBotKind }),
   })
 
   if (!response.ok) {

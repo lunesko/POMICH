@@ -51,10 +51,37 @@ describe("customer failure recovery", () => {
     expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("battery")
   })
 
+  it("gates a landing service intent on contact verification", async () => {
+    session.mockResolvedValue({ customerId: verifiedProfile.id, token: "test-token", profile: { ...verifiedProfile, verificationStatus: "pending" } })
+    vi.mocked(confirmCustomerVerificationCode).mockResolvedValue({ ok: true, profile: verifiedProfile })
+    render(<CustomerFlow initialService="lockout" />)
+    expect(await screen.findByText("Контакт для заявки")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Підтвердити місце" })).not.toBeInTheDocument()
+    fireEvent.change(await screen.findByPlaceholderText("6 цифр"), { target: { value: "123456" } })
+    fireEvent.click(screen.getByRole("button", { name: "Підтвердити" }))
+    expect(await screen.findByRole("button", { name: "Підтвердити місце" })).toBeVisible()
+    expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("lockout")
+  })
+
+  it("preserves a draft in progress when coming from a different landing service", async () => {
+    sessionStorage.setItem("pomichDraft:recovery-client", JSON.stringify({ savedAt: Date.now(), screen: "location", selectedService: "wheel", pickup: { lat: 48.65, lng: 22.3 }, manualPickup: true }))
+    render(<CustomerFlow initialService="fuel" />)
+    expect(await screen.findByRole("button", { name: "Підтвердити місце" })).toBeVisible()
+    expect(screen.getByTestId("pickup")).toHaveTextContent("48.65,22.3")
+    expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("wheel")
+  })
+
+  it("does not let a home-only saved selection mask a landing service", async () => {
+    sessionStorage.setItem("pomichDraft:recovery-client", JSON.stringify({ savedAt: Date.now(), screen: "home", selectedService: "wheel" }))
+    render(<CustomerFlow initialService="fuel" />)
+    expect(await screen.findByRole("button", { name: "Підтвердити місце" })).toBeVisible()
+    expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("fuel")
+  })
+
   it("retains an active order after a failed restore, then refreshes it when online", async () => {
     persistActiveOrder("PM-RECOVERY", "searching")
     vi.mocked(getOrder).mockRejectedValue(new Error("Network unavailable"))
-    render(<CustomerFlow />)
+    render(<CustomerFlow initialService="lockout" />)
     expect(await screen.findByText(/Заявка збережена/)).toBeInTheDocument()
     expect(readActiveOrder()?.orderId).toBe("PM-RECOVERY")
     expect(screen.queryByText("Що сталося?")).not.toBeInTheDocument()

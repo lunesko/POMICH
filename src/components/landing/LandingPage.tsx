@@ -10,12 +10,13 @@ import { useMediaQuery } from "../../hooks/useMediaQuery"
 import { mediaQueries } from "../../lib/breakpoints"
 import { ADMIN_LOGO_HOLD_MS } from "../../lib/adminAccess"
 import { PICKUP, services, type Point, type Role } from "../../lib/constants"
-import { readCachedGeoPosition, requestCurrentPosition } from "../../lib/mapGeo"
-import { calculatePrice } from "../../lib/pomichDomain"
+import { requestCurrentPosition } from "../../lib/mapGeo"
+import { calculatePrice, type ServiceKey } from "../../lib/pomichDomain"
 import { UKRAINE_WIDE_LABEL } from "../../lib/ukraineCities"
 import { getTelegramContext } from "../../telegram"
 import { ThemeToggle } from "../ui/ThemeToggle"
-import ServiceIcon from "../ui/ServiceIcon"
+import { serviceAccentColor } from "../ui/ServiceIcon"
+import ServiceArtwork from "../ui/ServiceArtwork"
 import BrandLogo from "../ui/BrandLogo"
 import BetaNotice from "../ui/BetaNotice"
 import { usePomichTheme } from "../../context/PomichThemeProvider"
@@ -58,10 +59,6 @@ const landingHeroProviders: ProviderAvailability[] = [
     specialties: ["battery", "wheel"],
   },
 ]
-
-function readLandingUserLocation(): Point | undefined {
-  return readCachedGeoPosition() ?? undefined
-}
 
 const landingSteps = [
   ["1", "Оберіть проблему", "Евакуатор, АКБ, шиномонтаж, пальне чи механік."],
@@ -180,16 +177,17 @@ function LandingButton({
   const onHeader = surface === "header"
   return (
     <button
+      type="button"
       onClick={onClick}
       className={["landing-cta-btn", onHeader && isGhost ? "landing-header-ghost-btn" : null, className].filter(Boolean).join(" ")}
       style={{
-        minHeight: compact ? 40 : 48,
+        minHeight: compact ? 44 : 48,
         border: isGhost ? `1px solid ${onHeader ? "rgba(255,255,255,0.22)" : theme.ghostBorder}` : "none",
         borderRadius: compact ? 11 : 12,
         padding: compact ? "0 10px" : "0 18px",
         fontSize: compact ? 12 : 14,
         background: isPrimary
-          ? "linear-gradient(135deg, #16A36A 0%, #0B7A4D 100%)"
+          ? "var(--pomich-action-primary, #096243)"
           : isGhost
             ? onHeader
               ? "rgba(255,255,255,0.08)"
@@ -242,7 +240,7 @@ export default function LandingPage({
   onLogin,
   onHiddenAdmin,
 }: {
-  onSelect: (role: Role) => void
+  onSelect: (role: Role, service?: ServiceKey) => void
   onRegister: () => void
   onLogin: () => void
   onHiddenAdmin?: () => void
@@ -269,8 +267,10 @@ export default function LandingPage({
     geoLoading: directoryScopeGeoLoading,
     retryGeo: retryDirectoryGeo,
   } = useDirectoryScope({ enabled: mapSectionVisible })
-  const [mapUserLocation, setMapUserLocation] = useState<Point | undefined>(() => readLandingUserLocation())
-  const [mapGeoStatus, setMapGeoStatus] = useState<"idle" | "requesting" | "success" | "error">(() => (readLandingUserLocation() ? "success" : "idle"))
+  const [mapUserLocation, setMapUserLocation] = useState<Point>()
+  const [mapGeoStatus, setMapGeoStatus] = useState<"idle" | "requesting" | "success" | "error">("idle")
+  const [mapGeoRecenterTrigger, setMapGeoRecenterTrigger] = useState(0)
+  const [mapGeoError, setMapGeoError] = useState("")
   const landingRootRef = useRef<HTMLDivElement | null>(null)
   const adminHoldTimerRef = useRef<number | null>(null)
   const [heroMapReady, setHeroMapReady] = useState(false)
@@ -362,14 +362,18 @@ export default function LandingPage({
 
   const requestMapGeo = () => {
     setMapGeoStatus("requesting")
+    setMapGeoError("")
     requestCurrentPosition(
       (point) => {
-        window.sessionStorage.setItem("pomichLandingGeo", JSON.stringify(point))
         setMapUserLocation(point)
         setMapGeoStatus("success")
+        setMapGeoRecenterTrigger((trigger) => trigger + 1)
       },
-      () => setMapGeoStatus("error"),
-      { mode: "explicit" },
+      (message) => {
+        setMapGeoStatus("error")
+        setMapGeoError(message)
+      },
+      { mode: "explicit", requireFresh: true },
     )
   }
 
@@ -432,7 +436,7 @@ export default function LandingPage({
               if (onHiddenAdmin) event.preventDefault()
             }}
           >
-            <BrandLogo compact />
+            <BrandLogo compact wordmarkOnDark={isDark} />
           </a>
           {layoutCompact ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -444,7 +448,6 @@ export default function LandingPage({
                 aria-controls="pomich-landing-mobile-menu"
                 onClick={() => setMenuOpen((value) => !value)}
                 className="pomich-landing-header__menu-toggle"
-                style={{ width: 44, height: 44, border: "1px solid rgba(255,255,255,0.22)", borderRadius: 10, background: "rgba(255,255,255,0.1)", color: "#F8FAFC", fontSize: 22, fontWeight: 900, cursor: "pointer" }}
               >
                 <Icon name={menuOpen ? "close" : "menu"} />
               </button>
@@ -539,19 +542,7 @@ export default function LandingPage({
                 overflow: "visible",
               }}
             >
-              <span className="landing-hero-brand-word">
-                {"POMICH".split("").map((letter, index) => (
-                  <span
-                    key={`${letter}-${index}`}
-                    className="landing-hero-brand-letter"
-                    style={{ animationDelay: `${0.06 + index * 0.05}s` }}
-                  >
-                    {letter}
-                  </span>
-                ))}
-              </span>
-              <span className="landing-hero-brand-sheen" aria-hidden />
-              <span className="landing-hero-brand-underline" aria-hidden />
+              POMICH
             </h1>
             <p
               className="landing-hero-title"
@@ -620,12 +611,10 @@ export default function LandingPage({
                   key={service.key}
                   type="button"
                   className="landing-service-tile"
-                  onClick={() => onSelect("customer")}
-                  style={{ animationDelay: `${0.04 + index * 0.05}s`, ["--service-tone" as string]: service.tone }}
+                  onClick={() => onSelect("customer", service.key)}
+                  style={{ animationDelay: `${0.04 + index * 0.05}s`, ["--service-tone" as string]: serviceAccentColor(service.key) }}
                 >
-                  <span className="landing-service-tile__icon" style={{ background: service.tone }}>
-                    <ServiceIcon service={service.key} size={layoutCompact ? 24 : 32} />
-                  </span>
+                  <ServiceArtwork service={service.key} className="landing-service-tile__artwork" />
                   <span className="landing-service-tile__name">{service.label}</span>
                   <span className="landing-service-tile__meta">
                     <span className="landing-service-tile__price">від {basePrice} ₴</span>
@@ -682,7 +671,9 @@ export default function LandingPage({
               directoryOnly
               mapTileTheme="light"
               showLocateControl={false}
+              showAddressBadge={false}
               userLocation={mapUserLocation}
+              recenterTrigger={mapGeoRecenterTrigger}
               directoryScope={directoryScope}
               onDirectoryScopeChange={setDirectoryScope}
               directoryScopeCity={directoryScopeCity ?? undefined}
@@ -694,8 +685,8 @@ export default function LandingPage({
               mapZoom={directoryScope === "all-ukraine" ? 6 : undefined}
               ukraineMapFitCountry={directoryScope === "all-ukraine"}
               onUserLocationChange={(point) => {
-                window.sessionStorage.setItem("pomichLandingGeo", JSON.stringify(point))
                 setMapUserLocation(point)
+                setMapGeoError("")
                 setMapGeoStatus("success")
               }}
             />
@@ -723,7 +714,7 @@ export default function LandingPage({
           <DirectoryList providers={mapProviders} />
           <p className="pomich-landing-inner" style={{ margin: layoutCompact ? "12px auto 0" : "18px auto 0", textAlign: "center", color: theme.subtle, fontSize: layoutCompact ? 12 : 13, fontWeight: 700 }}>
             Довідник не показує кількість партнерів на лінії. Оберіть проблему та точку; контактні дані потрібні перед надсиланням заявки.
-            {mapGeoStatus === "error" ? " · Не вдалося визначити місце — спробуйте ще раз." : null}
+            {mapGeoStatus === "error" ? <span role="status"> · {mapGeoError}</span> : null}
           </p>
         </section>
 

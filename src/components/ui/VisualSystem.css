@@ -1,0 +1,206 @@
+/* POMICH action and identity primitives. Keep map controls out of this contract. */
+:root {
+  --pomich-action-primary: linear-gradient(145deg, #0a6c4a, #07513a);
+  --pomich-action-ring: #08734e;
+  --pomich-action-radius: 12px;
+  --pomich-service-tile-surface: #f4f8f6;
+}
+
+[data-pomich-theme="dark"] {
+  --pomich-action-ring: #8ce8b7;
+  --pomich-service-tile-surface: #162031;
+}
+
+.pomich-brand-logo-dark {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.pomich-brand-logo-dark__wordmark {
+  display: none;
+}
+
+@supports (mask-image: url("")) or (-webkit-mask-image: url("")) {
+  /* Original 2172px artwork has a clear gap at x=745 between mascot and lettering.
+     The two clipped portions share the exact original alpha, including soft edges. */
+  .pomich-brand-logo-dark {
+    --pomich-wordmark-split: 34.3%;
+  }
+
+  .pomich-brand-logo-dark > img {
+    clip-path: inset(0 calc(100% - var(--pomich-wordmark-split)) 0 0);
+  }
+
+  .pomich-brand-logo-dark__wordmark {
+    position: absolute;
+    inset: 0;
+    display: block;
+    pointer-events: none;
+    background-color: #acd5ff;
+    clip-path: inset(0 0 0 var(--pomich-wordmark-split));
+    -webkit-mask: url("/pomich-logo-transparent.png") center / 100% 100% no-repeat;
+    mask: url("/pomich-logo-transparent.png") center / 100% 100% no-repeat;
+  }
+}
+
+:is(.pomich-primary-btn, .pomich-flow-secondary-btn, .landing-cta-btn, .landing-service-tile, .pomich-landing-header__brand) {
+  touch-action: manipulation;
+}
+
+:is(.pomich-primary-btn, .pomich-flow-secondary-btn, .landing-cta-btn, .landing-service-tile, .pomich-landing-header__brand):focus-visible {
+  outline: 2px solid var(--pomich-action-ring);
+  outline-offset: 3px;
+}
+
+.pomich-landing-header :is(.landing-cta-btn, .pomich-landing-header__brand):focus-visible {
+  outline-color: #9ef4c3;
+}
+
+.pomich-primary-btn:not(:disabled),
+.pomich-flow-secondary-btn:not(:disabled) {
+  border-radius: var(--pomich-action-radius);
+}
+
+.pomich-flow-secondary-btn {
+  min-block-size: 44px;
+  line-height: 1.25;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.pomich-flow-secondary-btn:not(.is-danger):not(:disabled):active {
+  background: color-mix(in srgb, var(--pomich-accent) 13%, var(--pomich-ghost-bg));
+}
+
+:is(.pomich-flow-secondary-btn, .landing-cta-btn):not(:disabled):active {
+  transform: translateY(1px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pomich-flow-secondary-btn:not(.is-danger):not(:disabled):hover {
+    background: color-mix(in srgb, var(--pomich-accent) 7%, var(--pomich-ghost-bg));
+    border-color: color-mix(in srgb, var(--pomich-accent) 48%, var(--pomich-border));
+  }
+
+  .pomich-flow-secondary-btn.is-danger:not(:disabled):hover {
+    border-color: currentColor;
+  }
+}
+
+.pomich-landing .landing-service-tile {
+  background: linear-gradient(165deg, var(--pomich-service-tile-surface),
+    color-mix(in srgb, var(--service-tone) 8%, var(--pomich-service-tile-surface)));
+}
+
+.pomich-service-artwork {
+  display: block;
+  aspect-ratio: 1;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background-color: #f9f9f9;
+  background-image: url("/pomich-service-objects.webp");
+  background-size: 300% 200%;
+  background-repeat: no-repeat;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pomich-border) 80%, transparent);
+}
+
+.landing-service-tile__artwork {
+  width: min(136px, 100%);
+  border-radius: 13px;
+}
+
+.pomich-home-sheet .pomich-problem-card:not(.pomich-problem-card--peek) {
+  grid-template-columns: clamp(34px, 9vw, 48px) minmax(0, 1fr);
+}
+
+.pomich-service-row__icon--artwork {
+  background: none;
+  animation: none;
+}
+
+@media (max-width: 759px) {
+  .landing-service-tile__artwork {
+    width: min(104px, 100%);
+    border-radius: 10px;
+  }
+}
+
+@media (hover: none) {
+  .landing-service-tile:hover,
+  .landing-cta-btn:hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.pomich-primary-btn, .pomich-flow-secondary-btn, .landing-cta-btn, .landing-service-tile) {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+.pomich-service-icon-svg {
+  color: var(--pomich-service-ink);
+}
+
+[data-pomich-theme="dark"] .pomich-service-icon-svg {
+  color: var(--pomich-service-ink-dark);
+}
+
+/* Cross-flow control states without overriding local danger/selected palettes. */
+:is(.pomich-landing, .pomich-themed-shell, .pomich-tg-app, .admin-shell, .admin-login-shell)
+:where(button, summary):focus-visible {
+  outline: 2px solid var(--pomich-action-ring);
+  outline-offset: 3px;
+}
+
+:is(.admin-shell, .admin-login-shell) :where(button, summary):focus-visible {
+  outline-color: #7be2ad;
+}
+
+:is(.pomich-role-card, .pomich-problem-card, .pomich-service-row, .pomich-problem-other__toggle,
+    .pomich-cabinet-chip-btn, .pomich-app-header-chip, .pomich-step-back, .pomich-back-btn,
+    .pomich-confirm-submit, .pomich-confirm-cancel, .admin-primary-btn, .admin-ghost-btn,
+    .admin-menu-btn, button.admin-chip) {
+  touch-action: manipulation;
+}
+
+:is(.pomich-confirm-submit, .pomich-confirm-cancel, .admin-primary-btn) {
+  min-block-size: 44px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.pomich-app-header-chip, .pomich-cabinet-chip-btn, .pomich-problem-other__toggle,
+      .pomich-confirm-submit, .pomich-confirm-cancel, .admin-primary-btn,
+      .admin-ghost-btn, .admin-menu-btn, button.admin-chip):not(:disabled):hover {
+    filter: brightness(1.07);
+  }
+}
+
+:is(.pomich-app-header-chip, .pomich-cabinet-chip-btn, .pomich-problem-other__toggle,
+    .pomich-confirm-submit, .pomich-confirm-cancel, .admin-primary-btn,
+    .admin-ghost-btn, .admin-menu-btn, button.admin-chip):not(:disabled):active {
+  filter: brightness(.93);
+}
+
+:is(.pomich-app-header-chip, .pomich-cabinet-chip-btn, .pomich-confirm-submit,
+    .pomich-confirm-cancel, .admin-primary-btn, .admin-ghost-btn, button.admin-chip):disabled {
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.pomich-role-card, .pomich-problem-card, .pomich-service-row, .pomich-problem-other__toggle,
+      .pomich-app-header-chip, .pomich-cabinet-chip-btn, .pomich-confirm-submit,
+      .pomich-confirm-cancel, .admin-primary-btn, .admin-ghost-btn, button.admin-chip) {
+    animation: none;
+    transition: none;
+  }
+  :is(.pomich-role-card, .pomich-problem-card, .pomich-service-row):is(:hover, :active) {
+    transform: none;
+  }
+}

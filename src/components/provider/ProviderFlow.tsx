@@ -431,7 +431,6 @@ export default function ProviderFlow({
   useScreenWakeLock(onDuty)
   const seenDutyAlertIdsRef = useRef<Set<string>>(new Set())
   const dutyAlertsSeededRef = useRef(false)
-  const otpBotUsername = telegramContext.botKind === "provider" ? "pomich_help_bot" : "pomich_ua_bot"
   const customerAuthSession = useMemo(
     () => (typeof window !== "undefined" ? readStoredCustomerAuthSession({ telegramChatId: telegramContext.chatId }) : undefined),
     [telegramContext.chatId],
@@ -2051,8 +2050,8 @@ export default function ProviderFlow({
               profile={otpProfile}
               customerToken={customerTokenForOtp}
               isTelegram={telegramContext.isTelegram}
-              telegramBotUsername={otpBotUsername}
-              telegramBotKind={telegramContext.botKind}
+              telegramBotUsername="pomich_help_bot"
+              telegramBotKind="provider"
               verifiedActionLabel="Вийти на лінію"
               phone={otpProfile.phone}
               onPhoneSaved={(savedPhone) => {

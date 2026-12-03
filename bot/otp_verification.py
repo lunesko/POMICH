@@ -189,36 +189,36 @@ def _cleanup_expired_otp_records(store: Dict[str, Any], now: Optional[datetime] 
     return cleaned
 
 
-def _delete_stored_otp_telegram_message(record: Dict[str, Any]) -> None:
-    chat_id = record.get("telegramChatId")
-    message_id = record.get("telegramMessageId")
-    if chat_id is None or message_id is None:
-        return
+def _delete_otp_message(chat_id: str, message_id: int, *, kind: str) -> None:
     from bot.telegram_bot import delete_message
+
+    try:
+        delete_message(
+            chat_id,
+            message_id,
+            kind=kind,
+            timeout=OTP_TELEGRAM_TIMEOUT_SECONDS,
+            require_role_token=True,
+        )
+    except Exception:
+        # Cleanup is best-effort; never retry through a different bot.
+        return
+
+
+def _delete_stored_otp_telegram_message(record: Dict[str, Any]) -> None:
     from bot.telegram_config import normalize_telegram_bot_kind
 
-    preferred = normalize_telegram_bot_kind(str(record.get("telegramBotKind") or ""))
-    kinds: list[str] = []
-    if preferred:
-        kinds.append(preferred)
-        other = "provider" if preferred == "customer" else "customer"
-        kinds.append(other)
-    else:
-        kinds = ["customer", "provider"]
-
-    def _async_delete() -> None:
-        try:
-            for kind in kinds:
-                delete_message(
-                    str(chat_id),
-                    int(message_id),
-                    kind=kind,
-                    timeout=OTP_TELEGRAM_TIMEOUT_SECONDS,
-                )
-        except Exception:
-            pass
-
-    thread = threading.Thread(target=_async_delete, daemon=True)
+    chat_id = record.get("telegramChatId")
+    message_id = record.get("telegramMessageId")
+    kind = normalize_telegram_bot_kind(str(record.get("telegramBotKind") or ""))
+    if chat_id is None or message_id is None or not kind:
+        return
+    thread = threading.Thread(
+        target=_delete_otp_message,
+        args=(str(chat_id), int(message_id)),
+        kwargs={"kind": kind},
+        daemon=True,
+    )
     thread.start()
 
 
@@ -229,27 +229,17 @@ def _schedule_otp_message_deletion(
     *,
     kind: str | None = None,
 ) -> None:
-    def _run() -> None:
-        from bot.telegram_bot import delete_message
-        from bot.telegram_config import normalize_telegram_bot_kind
+    from bot.telegram_config import normalize_telegram_bot_kind
 
-        preferred = normalize_telegram_bot_kind(kind)
-        kinds = [preferred] if preferred else ["customer", "provider"]
-        if preferred:
-            other = "provider" if preferred == "customer" else "customer"
-            kinds.append(other)
-        try:
-            for bot_kind in kinds:
-                delete_message(
-                    chat_id,
-                    message_id,
-                    kind=bot_kind,
-                    timeout=OTP_TELEGRAM_TIMEOUT_SECONDS,
-                )
-        except Exception:
-            return
-
-    timer = threading.Timer(max(delay_seconds, 1), _run)
+    bot_kind = normalize_telegram_bot_kind(kind)
+    if not bot_kind:
+        return
+    timer = threading.Timer(
+        max(delay_seconds, 1),
+        _delete_otp_message,
+        args=(chat_id, message_id),
+        kwargs={"kind": bot_kind},
+    )
     timer.daemon = True
     timer.start()
 
@@ -291,6 +281,7 @@ def _send_telegram_otp(chat_id: str, code: str, *, kind: str | None = None) -> i
         parse_mode="HTML",
         kind=bot_kind,
         timeout=OTP_TELEGRAM_TIMEOUT_SECONDS,
+        require_role_token=True,
     )
     if isinstance(result, dict) and result.get("ok") is False:
         detail = str(result.get("error") or "Не вдалося надіслати код у Telegram")
@@ -315,29 +306,10 @@ def _preferred_otp_bot_kind(profile: Dict[str, Any], hint: str | None = None) ->
 
 
 def _deliver_telegram_otp(chat_id: str, code: str, *, preferred_kind: str | None = None) -> tuple[int, str]:
-    from bot.telegram_config import get_telegram_bot_config, normalize_telegram_bot_kind
+    from bot.telegram_config import normalize_telegram_bot_kind
 
-    preferred = normalize_telegram_bot_kind(preferred_kind) or "customer"
-    other = "provider" if preferred == "customer" else "customer"
-    kinds = [preferred]
-    preferred_config = get_telegram_bot_config(preferred)
-    other_config = get_telegram_bot_config(other)
-    if other_config is not None and (
-        preferred_config is None or other_config.token != preferred_config.token
-    ):
-        kinds.append(other)
-
-    last_error: Optional[OtpVerificationError] = None
-    for kind in kinds:
-        try:
-            return _send_telegram_otp(chat_id, code, kind=kind), kind
-        except OtpVerificationError as exc:
-            last_error = exc
-            msg = (exc.message or "").lower()
-            # Timeout / reset: Telegram may already have delivered — do not also ping the other bot.
-            if any(token in msg for token in ("timed out", "timeout", "reset by peer", "temporarily unavailable")):
-                break
-    raise last_error or OtpVerificationError("telegram_send_failed", "Не вдалося надіслати код у Telegram")
+    kind = normalize_telegram_bot_kind(preferred_kind) or "customer"
+    return _send_telegram_otp(chat_id, code, kind=kind), kind
 
 
 def _deliver_telegram_otp_and_record(
@@ -514,6 +486,7 @@ def _find_live_otp_for_destination(
     telegram_chat_id: Optional[str] = None,
     phone: Optional[str] = None,
     email: Optional[str] = None,
+    telegram_bot_kind: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     for record in store.values():
         if not isinstance(record, dict):
@@ -521,6 +494,8 @@ def _find_live_otp_for_destination(
         if not _record_matches_destination(
             record, telegram_chat_id=telegram_chat_id, phone=phone, email=email
         ):
+            continue
+        if telegram_bot_kind and (record.get("channel") != "telegram" or record.get("telegramBotKind") != telegram_bot_kind):
             continue
         if _record_has_valid_code(record, now):
             return record
@@ -685,6 +660,13 @@ def send_customer_verification_code(
 
         store = _cleanup_expired_otp_records(_load_otp_store(otp_path), now)
         record = store.get(customer_id) if isinstance(store.get(customer_id), dict) else {}
+        telegram_bot_kind = _preferred_otp_bot_kind(profile, preferred_bot_kind)
+        live_record = _record_has_valid_code(record, now)
+        reusable = (
+            live_record
+            and record.get("channel") == normalized_channel
+            and (normalized_channel != "telegram" or record.get("telegramBotKind") == telegram_bot_kind)
+        )
         send_history = record.get("sendHistory") if isinstance(record.get("sendHistory"), list) else []
         recent_sends = []
         for item in send_history:
@@ -696,12 +678,18 @@ def send_customer_verification_code(
             # Soft-lock fix: if a valid code is still live, tell the client to use it
             # instead of a generic failure. If the code already expired but history is
             # still full (cleanup keeps sendHistory), free one slot so login is not stuck.
-            if _record_has_valid_code(record, now):
+            if reusable:
                 return _already_sent_response(record, now, retry_after)
+            if live_record:
+                raise OtpVerificationError(
+                    "rate_limit_exceeded",
+                    f"too many verification codes; retry after {retry_after}s",
+                    retry_after_seconds=retry_after,
+                )
             recent_sends = recent_sends[-(OTP_RATE_LIMIT_MAX_SENDS - 1) :]
 
         # Resend within delivery cooldown while OTP is still valid → reuse, don't 429.
-        if _record_has_valid_code(record, now):
+        if reusable:
             last_sent = _record_last_sent_at(record)
             if last_sent and now - last_sent <= timedelta(seconds=OTP_SEND_COOLDOWN_SECONDS):
                 remaining = max(
@@ -723,13 +711,14 @@ def send_customer_verification_code(
             if not telegram_chat_id:
                 raise OtpVerificationError(
                     "telegram_not_linked",
-                    "telegram user id not linked; start @pomich_ua_bot or @pomich_help_bot with the same phone",
+                    f"telegram user id not linked; start {'@pomich_help_bot' if telegram_bot_kind == 'provider' else '@pomich_ua_bot'} with the same phone",
                 )
             live = _find_live_otp_for_destination(
                 store,
                 now,
                 telegram_chat_id=telegram_chat_id,
                 phone=profile_phone,
+                telegram_bot_kind=telegram_bot_kind,
             )
             if live is not None:
                 last_sent = _record_last_sent_at(live)
@@ -771,7 +760,7 @@ def send_customer_verification_code(
             pending_telegram = {
                 "chat_id": telegram_chat_id,
                 "code": code,
-                "preferred_kind": _preferred_otp_bot_kind(profile, preferred_bot_kind),
+                "preferred_kind": telegram_bot_kind,
             }
         else:
             target_email = str(email or profile.get("email") or "").strip()
@@ -804,6 +793,7 @@ def send_customer_verification_code(
         }
         if normalized_channel == "telegram" and telegram_chat_id:
             record["telegramChatId"] = str(telegram_chat_id)
+            record["telegramBotKind"] = telegram_bot_kind
         store[customer_id] = record
         _save_otp_store(store, otp_path)
 

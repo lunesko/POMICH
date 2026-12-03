@@ -625,34 +625,56 @@ def test_chat_guard_does_not_queue_second_telegram_otp(otp_env, monkeypatch) -> 
     assert sent == []
 
 
-def test_otp_falls_back_to_customer_bot_when_provider_send_fails(otp_env, monkeypatch) -> None:
-    customer_path, _ = otp_env
-    sent: list[str | None] = []
+@pytest.mark.parametrize("kind", ["customer", "provider"])
+def test_otp_rejection_never_falls_back_to_other_role(monkeypatch, kind) -> None:
+    sent = []
 
     def fake_send(chat_id, code, *, kind=None):
         sent.append(kind)
-        if kind == "provider":
-            raise otp_verification.OtpVerificationError("telegram_send_failed", "fail")
-        return 99
+        raise otp_verification.OtpVerificationError("telegram_send_failed", "bot was blocked")
 
     monkeypatch.setattr(otp_verification, "_send_telegram_otp", fake_send)
+    monkeypatch.setenv("TELEGRAM_CUSTOMER_BOT_TOKEN", "111:customer")
+    monkeypatch.setenv("TELEGRAM_PROVIDER_BOT_TOKEN", "222:provider")
 
-    from bot.telegram_config import TelegramBotConfig
+    with pytest.raises(otp_verification.OtpVerificationError, match="bot was blocked"):
+        otp_verification._deliver_telegram_otp("42", "654321", preferred_kind=kind)
 
-    def fake_config(kind):
-        token = "111:customer" if kind == "customer" else "222:provider"
-        return TelegramBotConfig(kind=kind, username="bot", token=token, web_app_url="https://pomich.help/")
+    assert sent == [kind]
 
-    monkeypatch.setattr("bot.telegram_config.get_telegram_bot_config", fake_config)
-    update_customer_profile(
-        "tg-42",
-        {"name": "Партнер", "phone": "+380501112233", "telegramBotKind": "provider"},
-        customer_path,
+
+def test_customer_send_does_not_reuse_code_from_partner_bot(otp_env, monkeypatch):
+    customer_path, _ = otp_env
+    sends = []
+    monkeypatch.setattr(
+        otp_verification, "_send_telegram_otp",
+        lambda chat_id, code, *, kind=None: sends.append(kind) or 1,
     )
+    monkeypatch.setattr(otp_verification, "_schedule_otp_message_deletion", lambda *args, **kwargs: None)
+    update_customer_profile("tg-42", {"name": "Maria", "phone": "+380501112233"}, customer_path)
+    otp_verification.send_customer_verification_code("tg-42", "telegram", preferred_bot_kind="provider")
+    with pytest.raises(otp_verification.OtpVerificationError) as exc:
+        otp_verification.send_customer_verification_code("tg-42", "telegram", preferred_bot_kind="customer")
+    assert exc.value.code == "send_cooldown"
+    assert sends == ["provider"]
 
-    otp_verification.send_customer_verification_code("tg-42", "telegram", customer_store_path=customer_path)
+    monkeypatch.setattr(otp_verification, "OTP_SEND_COOLDOWN_SECONDS", 0)
+    sent = otp_verification.send_customer_verification_code("tg-42", "telegram", preferred_bot_kind="customer")
+    assert sent["sent"] and not sent.get("alreadySent")
+    assert sends == ["provider", "customer"]
 
-    assert sent == ["provider", "customer"]
+
+def test_live_code_for_other_bot_does_not_bypass_rate_limit(otp_env, monkeypatch):
+    customer_path, _ = otp_env
+    monkeypatch.setattr(otp_verification, "OTP_RATE_LIMIT_MAX_SENDS", 1)
+    monkeypatch.setattr(otp_verification, "_schedule_otp_message_deletion", lambda *args, **kwargs: None)
+    update_customer_profile("tg-42", {"name": "Maria", "phone": "+380501112233"}, customer_path)
+    otp_verification.send_customer_verification_code("tg-42", "telegram", preferred_bot_kind="provider")
+
+    with pytest.raises(otp_verification.OtpVerificationError) as exc:
+        otp_verification.send_customer_verification_code("tg-42", "telegram", preferred_bot_kind="customer")
+    assert exc.value.code == "rate_limit_exceeded"
+    assert otp_verification._load_otp_store()["tg-42"]["telegramBotKind"] == "provider"
 
 
 def test_send_returns_without_waiting_for_telegram_http(otp_env, monkeypatch) -> None:

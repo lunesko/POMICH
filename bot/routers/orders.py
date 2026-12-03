@@ -94,9 +94,13 @@ def create_order(payload: dict, authorization: str | None = Header(default=None)
             payload["customerIdentity"] = {"type": "guest", "customerId": customer_principal.subject_id}
         else:
             user = verified_telegram.get("user") or {}
-            supplied_telegram_id = payload.get("telegramUserId") or payload.get("chatId")
-            if user.get("id") and supplied_telegram_id is not None and str(supplied_telegram_id) != str(user.get("id")):
-                raise HTTPException(status_code=401, detail="telegram_user_mismatch")
+            telegram_user_id = str(user.get("id") or "").strip() if isinstance(user, dict) else ""
+            if not telegram_user_id.isascii() or not telegram_user_id.isdigit():
+                raise HTTPException(status_code=401, detail="telegram_user_missing")
+            for identity_hint in ("telegramUserId", "chatId"):
+                supplied = payload.get(identity_hint)
+                if supplied is not None and str(supplied).strip() != telegram_user_id:
+                    raise HTTPException(status_code=401, detail="telegram_user_mismatch")
             apply_verified_telegram_identity(payload, verified_telegram)
             if customer_principal is not None and payload.get("customerId") != customer_principal.subject_id:
                 # Guest web session + verified Telegram Mini App: upgrade to tg-* owner.
