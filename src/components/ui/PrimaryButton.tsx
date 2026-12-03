@@ -21,6 +21,7 @@ export function PrimaryButton({
       type="button"
       onClick={onClick}
       disabled={isDisabled}
+      aria-busy={loading || undefined}
       className={`pomich-primary-btn${isDisabled ? " is-disabled" : ""}`}
     >
       {loading ? (loadingLabel ?? label) : label}

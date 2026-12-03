@@ -11,6 +11,7 @@ import OnboardingGate from "./components/onboarding/OnboardingGate"
 import { getTelegramContext, resolveEntryRole, resolveEntryScreen, clearEntryScreenParam, sanitizePublicAppUrl, type PomichEntryScreen } from "./telegram"
 import { DEFAULT_CUSTOMER_NAME, isCustomerProfileComplete, isCustomerVerified } from "./lib/customerProfile"
 import { getActiveProviderId, type Role } from "./lib/constants"
+import type { ServiceKey } from "./lib/pomichDomain"
 import { readCachedProviderProfile } from "./lib/providerProfileCache"
 import { mediaQueries } from "./lib/breakpoints"
 import { useMediaQuery } from "./hooks/useMediaQuery"
@@ -215,6 +216,8 @@ export default function CustomerApp() {
   // Phone OTP login is web-only; Telegram WebApp auth uses initData → tg-{id} session.
 
   const [customerToken, setCustomerToken] = useState<string | undefined>()
+  const [landingService, setLandingService] = useState<ServiceKey>()
+  const consumeLandingService = useCallback(() => setLandingService(undefined), [])
 
   const compact = telegramContext.isTelegram || isMobile
   const skipOnboarding = initialRole === "admin" || Boolean(providerToken)
@@ -864,7 +867,8 @@ export default function CustomerApp() {
   return (
     role === null || showLanding ? (
       <LandingPage
-        onSelect={(nextRole) => {
+        onSelect={(nextRole, service) => {
+          setLandingService(nextRole === "customer" ? service : undefined)
           // Transition immediately — do not await session restore on the landing page
           // (slow/hung network looked like dead CTAs with no boot screen).
           if (nextRole === "customer") {
@@ -923,7 +927,7 @@ export default function CustomerApp() {
           />
         ) : (
           <FlowSuspense>
-            <CustomerFlow onLogout={handleLogout} />
+            <CustomerFlow onLogout={handleLogout} initialService={landingService} onInitialServiceConsumed={consumeLandingService} />
           </FlowSuspense>
         )}
       </AppShell>

@@ -731,6 +731,7 @@ export default function OnboardingGate({ skip, startAtRoleSelect, loginMode = fa
   if (phase === "login-client") {
     return (
       <ClientLoginScreen
+        role={pendingLoginRole ?? initialPreferredRole ?? "customer"}
         saving={saving}
         error={error}
         onSubmit={(session) => void handleClientLogin(session)}

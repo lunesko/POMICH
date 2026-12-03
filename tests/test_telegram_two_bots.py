@@ -25,6 +25,7 @@ from bot.telegram_config import (
     get_telegram_bot_config,
     get_telegram_bot_configs,
     get_telegram_bot_token,
+    get_telegram_otp_bot_token,
     get_telegram_web_app_url,
 )
 
@@ -98,6 +99,26 @@ def test_bot_registry_falls_back_to_legacy_token(monkeypatch):
     monkeypatch.setenv("WEB_APP_URL", "https://pomich.help")
     assert get_telegram_bot_token("customer") == "999:legacy"
     assert get_telegram_bot_token("provider") == "999:legacy"
+
+
+@pytest.mark.parametrize("kind,other", [("customer", "provider"), ("provider", "customer")])
+def test_otp_never_uses_the_other_bot_token(monkeypatch, two_bots, kind, other):
+    assert get_telegram_otp_bot_token(kind) == TWO_BOT_ENV[f"TELEGRAM_{kind.upper()}_BOT_TOKEN"]
+    monkeypatch.delenv(f"TELEGRAM_{kind.upper()}_BOT_TOKEN")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TWO_BOT_ENV[f"TELEGRAM_{other.upper()}_BOT_TOKEN"])
+    assert get_telegram_otp_bot_token(kind) is None
+
+
+def test_otp_rejects_ambiguous_or_unconfigured_production_bots(monkeypatch, two_bots):
+    monkeypatch.setenv("POMICH_RUNTIME", "production")
+    monkeypatch.setenv("TELEGRAM_CUSTOMER_BOT_TOKEN", "222:key-for-same-bot")
+    assert get_telegram_otp_bot_token("customer") is None
+    assert get_telegram_otp_bot_token("provider") is None
+    monkeypatch.delenv("TELEGRAM_CUSTOMER_BOT_TOKEN")
+    monkeypatch.delenv("TELEGRAM_PROVIDER_BOT_TOKEN")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "999:legacy")
+    assert get_telegram_otp_bot_token("customer") is None
+    assert get_telegram_otp_bot_token("provider") is None
 
 
 def test_verify_init_data_any_bot_prefers_hint_then_other(two_bots):

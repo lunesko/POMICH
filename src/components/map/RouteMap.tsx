@@ -1,7 +1,7 @@
 import Icon from "../ui/Icon"
-import ServiceIcon, { serviceAccentColor } from "../ui/ServiceIcon"
-import { serviceMarkerMarkup, iconMarkup } from "../../lib/icons"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import ServiceIcon from "../ui/ServiceIcon"
+import { iconMarkup } from "../../lib/icons"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { LatLngTuple } from "leaflet"
 
@@ -24,9 +24,6 @@ import {
   DARK,
 
   directoryCategoryFilters,
-
-  getDirectoryIconColor,
-
 
   getDirectoryPrimarySpecialty,
 
@@ -65,6 +62,7 @@ import UkraineMapLayers from "./UkraineMapLayers"
 import MapSizeController from "./MapSizeController"
 
 import SeamlessTileLayer from "./SeamlessTileLayer"
+import { destinationIcon, directoryClusterIcon, directoryProviderIcon, liveProviderIcon, partnerIcon, pickupIcon, requestIcon, userLocationIcon } from "./mapMarkers"
 
 import {
   MAP_GEO_WATCH_DEBOUNCE_MS,
@@ -350,27 +348,28 @@ function directoryViewportPad(zoom: number): number {
   return 0.1
 }
 
+function directoryViewportCandidates(
+  providers: ProviderAvailability[],
+  map: L.Map,
+  zoom: number,
+): ProviderAvailability[] {
+  if ((providers.length <= DIRECTORY_VIEWPORT_CULL_THRESHOLD && zoom > 10) ||
+    typeof map.getBounds !== "function") return providers
+
+  const bounds = map.getBounds().pad(directoryViewportPad(zoom))
+  return providers.filter((item) => {
+    const point = providerPoint(item)
+    return point ? bounds.contains([point.lat, point.lng]) : false
+  })
+}
+
 export function selectDirectoryProvidersForRender(
   providers: ProviderAvailability[],
   map: L.Map,
 ): ProviderAvailability[] {
   const zoom = typeof map.getZoom === "function" ? map.getZoom() : 13
   const maxMarkers = directoryMaxMarkersForZoom(zoom)
-  let candidates = providers
-
-  const useViewportCull = providers.length > DIRECTORY_VIEWPORT_CULL_THRESHOLD || zoom <= 10
-
-  if (useViewportCull) {
-    if (typeof map.getBounds !== "function") {
-      return providers.length <= maxMarkers ? providers : providers.slice(0, maxMarkers)
-    }
-    const bounds = map.getBounds().pad(directoryViewportPad(zoom))
-    candidates = providers.filter((item) => {
-      const point = providerPoint(item)
-      return point ? bounds.contains([point.lat, point.lng]) : false
-    })
-  }
-
+  const candidates = directoryViewportCandidates(providers, map, zoom)
   if (candidates.length <= maxMarkers) return candidates
 
   const step = candidates.length / maxMarkers
@@ -379,6 +378,88 @@ export function selectDirectoryProvidersForRender(
     sampled.push(candidates[Math.floor(i * step)]!)
   }
   return sampled
+}
+
+type DirectoryRenderMarker =
+  | { kind: "provider"; provider: ProviderAvailability }
+  | { kind: "cluster"; key: string; point: Point; count: number }
+
+/** At overview zooms, preserve counts instead of sampling pins that otherwise overlap. */
+export function groupDirectoryMarkers(
+  providers: ProviderAvailability[],
+  map: L.Map,
+): DirectoryRenderMarker[] {
+  const zoom = typeof map.getZoom === "function" ? map.getZoom() : 13
+  if (zoom > 10 || typeof map.project !== "function") {
+    return selectDirectoryProvidersForRender(providers, map).map((provider) => ({ kind: "provider", provider }))
+  }
+  const candidates = directoryViewportCandidates(providers, map, zoom).flatMap((provider) => {
+    const point = providerPoint(provider)
+    if (!point) return []
+    const { x, y } = map.project([point.lat, point.lng], zoom)
+    return [{ point, provider, x, y }]
+  })
+
+  const maxMarkers = directoryMaxMarkersForZoom(zoom)
+  let cellSize = zoom <= 7 ? 60 : 48
+  type Group = { representative: ProviderAvailability; count: number; lat: number; lng: number; x: number; y: number }
+  let cells: Map<string, Group>
+  do {
+    cells = new Map()
+    for (const { point, provider, x, y } of candidates) {
+      const key = `${Math.floor(x / cellSize)}:${Math.floor(y / cellSize)}`
+      const group = cells.get(key)
+      if (group) {
+        group.count += 1
+        group.lat += point.lat
+        group.lng += point.lng
+        group.x += x
+        group.y += y
+      } else {
+        cells.set(key, { representative: provider, count: 1, ...point, x, y })
+      }
+    }
+    if (cells.size <= maxMarkers) break
+    cellSize *= 2
+  } while (true)
+
+  // Pins in neighboring cells may still touch if their centers are near the boundary.
+  // Merge touching targets using the actual chip sizes, restarting after each center moves.
+  const groups = [...cells]
+  const size = (group: Group) => group.count === 1 ? 30 : group.count > 99 ? 44 : 40
+  for (let index = 0; index < groups.length; index += 1) {
+    const current = groups[index]![1]
+    const collision = groups.findIndex(([, candidate], other) => {
+      if (other <= index) return false
+      const minGap = (size(current) + size(candidate)) / 2 + 4
+      return Math.abs(current.x / current.count - candidate.x / candidate.count) < minGap &&
+        Math.abs(current.y / current.count - candidate.y / candidate.count) < minGap
+    })
+    if (collision < 0) continue
+    const [, candidate] = groups.splice(collision, 1)[0]!
+    current.count += candidate.count
+    current.lat += candidate.lat
+    current.lng += candidate.lng
+    current.x += candidate.x
+    current.y += candidate.y
+    index = -1
+  }
+
+  return groups.map(([cell, group]) => group.count === 1
+    ? { kind: "provider", provider: group.representative }
+    : {
+        kind: "cluster",
+        key: `${zoom}:${cellSize}:${cell}`,
+        point: { lat: group.lat / group.count, lng: group.lng / group.count },
+        count: group.count,
+      })
+}
+
+function activateDirectoryMarker(event: L.LeafletEvent, activate: () => void, allowEnter = true) {
+  const keyEvent = (event as L.LeafletKeyboardEvent).originalEvent
+  if (keyEvent.key !== " " && (!allowEnter || keyEvent.key !== "Enter")) return
+  keyEvent.preventDefault()
+  activate()
 }
 
 function DirectoryProviderMarkers({
@@ -403,26 +484,43 @@ function DirectoryProviderMarkers({
   navRouteLabel: string | null
 }) {
   const map = useMap()
-  const [renderProviders, setRenderProviders] = useState(() => selectDirectoryProvidersForRender(providers, map))
+  const [viewportRevision, setViewportRevision] = useState(0)
+  const renderProviders = useMemo(
+    () => groupDirectoryMarkers(providers, map),
+    [map, providers, viewportRevision],
+  )
 
   useEffect(() => {
-    const syncVisible = () => {
-      setRenderProviders(selectDirectoryProvidersForRender(providers, map))
-    }
-
-    syncVisible()
     if (typeof map.on !== "function" || typeof map.off !== "function") return
-    map.on("moveend", syncVisible)
-    map.on("zoomend", syncVisible)
-    return () => {
-      map.off("moveend", syncVisible)
-      map.off("zoomend", syncVisible)
-    }
-  }, [map, providers])
+    const syncVisible = () => setViewportRevision((version) => version + 1)
+    map.on("moveend zoomend", syncVisible)
+    return () => { map.off("moveend zoomend", syncVisible) }
+  }, [map])
 
   return (
     <>
-      {renderProviders.map((item) => {
+      {renderProviders.map((marker) => {
+        if (marker.kind === "cluster") {
+          const zoomIn = () => map.setView(toTuple(marker.point), Math.min(map.getZoom() + 2, map.getMaxZoom()))
+          return (
+            <Marker
+              key={`cluster:${marker.key}`}
+              position={toTuple(marker.point)}
+              icon={directoryClusterIcon(marker.count)}
+              title={`Сервіси поруч: ${marker.count}. Збільшити масштаб`}
+              eventHandlers={{ click: zoomIn, keydown: (event) => activateDirectoryMarker(event, zoomIn) }}
+            />
+          )
+        }
+        const item = marker.provider
+        const selectProvider = () => {
+          const distanceKm = distanceToProvider(userLocation ?? pickup, item)
+          onProviderSelect?.({
+            ...item,
+            distanceKm: Number.isFinite(distanceKm) ? Number(distanceKm.toFixed(1)) : undefined,
+            etaMinutes: item.etaMinutes,
+          })
+        }
         const point = providerPoint(item)
         return point ? (
           <Marker
@@ -431,19 +529,9 @@ function DirectoryProviderMarkers({
             icon={directoryProviderIcon(item)}
             title={`${item.name} · ${item.address || item.city || "Довідник сервісів"}`}
             alt={`${item.name} · ${item.address || item.city || "Довідник сервісів"}`}
-            eventHandlers={
-              onProviderSelect
-                ? {
-                    click: () => {
-                      const distanceKm = distanceToProvider(userLocation ?? pickup, item)
-                      onProviderSelect({
-                        ...item,
-                        distanceKm: Number.isFinite(distanceKm) ? Number(distanceKm.toFixed(1)) : undefined,
-                        etaMinutes: item.etaMinutes,
-                      })
-                    },
-                  }
-                : undefined
+            eventHandlers={onProviderSelect
+              ? { click: selectProvider, keydown: (event) => activateDirectoryMarker(event, selectProvider) }
+              : { keydown: (event) => activateDirectoryMarker(event, () => (event.target as L.Marker).openPopup(), false) }
             }
           >
             {onProviderSelect ? null : (
@@ -466,20 +554,6 @@ function DirectoryProviderMarkers({
 
 
 
-const pickupIcon = L.divIcon({
-
-  className: "pomich-pickup-marker",
-
-  html: '<div style="width:24px;height:24px;border-radius:999px;background:#16A36A;border:3px solid white"></div>',
-
-  iconSize: [24, 24],
-
-  iconAnchor: [12, 12],
-
-})
-
-
-
 function MapZoomControls() {
   const map = useMap()
   useEffect(() => {
@@ -493,112 +567,6 @@ function MapZoomControls() {
   }, [map])
   return null
 }
-
-const destinationIcon = L.divIcon({
-
-  className: "pomich-destination-marker",
-
-  html: '<div style="width:24px;height:24px;border-radius:999px;background:#2563EB;border:3px solid white"></div>',
-
-  iconSize: [24, 24],
-
-  iconAnchor: [12, 12],
-
-})
-
-
-
-const partnerIcon = L.divIcon({
-
-  className: "pomich-partner-marker",
-
-  html: `<div style="width:28px;height:28px;border-radius:999px;background:#F59E0B;border:3px solid white;display:flex;align-items:center;justify-content:center;color:#0f172a">${serviceMarkerMarkup("tow", 22)}</div>`,
-
-  iconSize: [28, 28],
-
-  iconAnchor: [14, 14],
-
-})
-
-
-
-const liveProviderIcon = L.divIcon({
-
-  className: "pomich-live-provider-marker",
-
-  html: `<div style="width:28px;height:28px;border-radius:999px;background:#F59E0B;border:3px solid white;display:flex;align-items:center;justify-content:center;color:#0f172a">${serviceMarkerMarkup("tow", 22)}</div>`,
-
-  iconSize: [28, 28],
-
-  iconAnchor: [14, 14],
-
-})
-
-
-
-const userLocationIcon = L.divIcon({
-  className: "pomich-user-location-marker",
-  html:
-    '<div class="pomich-user-loc" aria-hidden="true">' +
-    '<span class="pomich-user-loc__pulse"></span>' +
-    '<span class="pomich-user-loc__pulse pomich-user-loc__pulse--delayed"></span>' +
-    '<span class="pomich-user-loc__dot"></span>' +
-    "</div>",
-  iconSize: [72, 72],
-  iconAnchor: [36, 36],
-})
-
-
-
-const requestIcon = L.divIcon({
-
-  className: "pomich-request-marker",
-
-  html: `<div style="width:30px;height:30px;border-radius:999px;background:#EF4444;border:3px solid white;display:flex;align-items:center;justify-content:center;color:white">${iconMarkup("warning", 20)}</div>`,
-
-  iconSize: [30, 30],
-
-  iconAnchor: [15, 15],
-
-})
-
-
-
-const directoryIconCache = new Map<string, L.DivIcon>()
-
-
-
-function directoryProviderIcon(item: ProviderAvailability): L.DivIcon {
-
-  const specialty = getDirectoryPrimarySpecialty(item)
-
-  const glyph = serviceMarkerMarkup(specialty)
-
-  const color = getDirectoryIconColor(specialty)
-
-  const cached = directoryIconCache.get(specialty)
-
-  if (cached) return cached
-
-  const icon = L.divIcon({
-
-    className: "pomich-directory-marker",
-
-    html: `<div style="width:26px;height:26px;border-radius:8px;background:var(--pomich-card-bg, white);border:2px solid ${color};display:flex;align-items:center;justify-content:center;color:${serviceAccentColor(specialty)}">${glyph}</div>`,
-
-    iconSize: [26, 26],
-
-    iconAnchor: [13, 13],
-
-  })
-
-  directoryIconCache.set(specialty, icon)
-
-  return icon
-
-}
-
-
 
 function LivePartnerPopup({ item }: { item: ProviderAvailability }) {
   const telHref = normalizeTelHref(item.phone)
@@ -855,254 +823,6 @@ function RouteOriginSheet({
 
 
 
-function MapLegendGlyph({
-  tone,
-  children,
-}: {
-  tone: "green" | "amber" | "blue" | "red" | "slate"
-  children: ReactNode
-}) {
-  return (
-    <span className={`pomich-map-legend-glyph pomich-map-legend-glyph--${tone}`} aria-hidden="true">
-      {children}
-    </span>
-  )
-}
-
-function MapLegendItem({
-  tone,
-  label,
-  icon,
-  delayMs = 0,
-}: {
-  tone: "green" | "amber" | "blue" | "red" | "slate"
-  label: string
-  icon: ReactNode
-  delayMs?: number
-}) {
-  return (
-    <span className="pomich-map-legend-item" style={{ animationDelay: `${delayMs}ms` }}>
-      <MapLegendGlyph tone={tone}>{icon}</MapLegendGlyph>
-      <span className="pomich-map-legend-item__label">{label}</span>
-    </span>
-  )
-}
-
-const LEGEND_ICONS = {
-  client: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" fill="currentColor" />
-      <circle cx="8" cy="8" r="2.2" fill="#fff" fillOpacity="0.92" />
-    </svg>
-  ),
-  partner: (
-    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
-      <path d="M2.5 10.5h8.2l1.6-3.2H14v5.2H2.5v-2Z" fill="currentColor" />
-      <circle cx="5" cy="12.6" r="1.35" fill="#fff" />
-      <circle cx="11.2" cy="12.6" r="1.35" fill="#fff" />
-      <path d="M2.5 8.2h5.8V5.4H4.2L2.5 8.2Z" fill="currentColor" fillOpacity="0.85" />
-    </svg>
-  ),
-  destination: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-      <path d="M8 2.2c-2.4 0-4.3 1.9-4.3 4.3 0 3.2 4.3 7.3 4.3 7.3s4.3-4.1 4.3-7.3C12.3 4.1 10.4 2.2 8 2.2Z" fill="currentColor" />
-      <circle cx="8" cy="6.4" r="1.7" fill="#fff" />
-    </svg>
-  ),
-  service: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-      <path d="M10.8 2.4 9.2 4l1.8 1.8 1.6-1.6a2.2 2.2 0 0 1-1.8-1.8Z" fill="currentColor" />
-      <path d="M8.4 4.8 3.2 10l1.8 1.8 5.2-5.2L8.4 4.8Z" fill="currentColor" />
-      <path d="M2.6 12.2 3.8 13.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  ),
-  request: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" fill="currentColor" />
-      <path d="M8 4.8v4.2M8 11.2h.01" stroke="#fff" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  ),
-  user: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" fill="currentColor" fillOpacity="0.25" />
-      <circle cx="8" cy="8" r="3.2" fill="currentColor" />
-    </svg>
-  ),
-  route: (
-    <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-      <path d="M3.2 12.2c2.2-4.4 3.4-5.6 4.8-5.6 1.6 0 2.2 1.6 4.8 1.6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      <circle cx="3.2" cy="12.2" r="1.5" fill="currentColor" />
-      <circle cx="12.8" cy="8.2" r="1.5" fill="currentColor" />
-    </svg>
-  ),
-} as const
-
-/* v2: overlay always defaults collapsed; old key kept expanded for many users. */
-const MAP_LEGEND_COLLAPSED_KEY = "pomichMapLegendCollapsedV2"
-
-function readLegendCollapsed(defaultCollapsed = false): boolean {
-  if (typeof window === "undefined") return defaultCollapsed
-  try {
-    const raw = window.localStorage.getItem(MAP_LEGEND_COLLAPSED_KEY)
-    if (raw === "1") return true
-    if (raw === "0") return false
-    return defaultCollapsed
-  } catch {
-    return defaultCollapsed
-  }
-}
-
-function writeLegendCollapsed(collapsed: boolean) {
-  if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(MAP_LEGEND_COLLAPSED_KEY, collapsed ? "1" : "0")
-  } catch {
-    // ignore
-  }
-}
-
-function MapLegend({
-  directoryOnly,
-  hasDestination,
-  hasPartner,
-  hasDirectory,
-  hasRequests,
-  overlayMode,
-}: {
-  directoryOnly?: boolean
-  hasDestination?: boolean
-  hasPartner?: boolean
-  hasDirectory?: boolean
-  hasRequests?: boolean
-  overlayMode?: boolean
-}) {
-  /* Overlay / TG: always start collapsed — expanded box eats the map band on phones. */
-  const [collapsed, setCollapsed] = useState(() =>
-    overlayMode ? true : readLegendCollapsed(false),
-  )
-  const [entered, setEntered] = useState(false)
-
-  /* Enter animation for BOTH expanded box and collapsed FAB. */
-  useEffect(() => {
-    setEntered(false)
-    if (typeof window === "undefined") {
-      setEntered(true)
-      return
-    }
-    let cancelled = false
-    let outer = 0
-    let inner = 0
-    if (typeof window.requestAnimationFrame === "function") {
-      outer = window.requestAnimationFrame(() => {
-        inner = window.requestAnimationFrame(() => {
-          if (!cancelled) setEntered(true)
-        })
-      })
-      return () => {
-        cancelled = true
-        window.cancelAnimationFrame(outer)
-        window.cancelAnimationFrame(inner)
-      }
-    }
-    const id = window.setTimeout(() => {
-      if (!cancelled) setEntered(true)
-    }, 16)
-    return () => {
-      cancelled = true
-      window.clearTimeout(id)
-    }
-  }, [collapsed])
-
-  const toggle = () => {
-    setCollapsed((value) => {
-      const next = !value
-      /* Overlay ignores stored expand on remount; still persist for non-overlay maps. */
-      if (!overlayMode) writeLegendCollapsed(next)
-      return next
-    })
-  }
-
-  const items = directoryOnly
-    ? [
-        { tone: "green" as const, label: "Сервіс / СТО", icon: LEGEND_ICONS.service },
-        { tone: "blue" as const, label: "Ваше місце", icon: LEGEND_ICONS.user },
-        { tone: "slate" as const, label: "Маршрут", icon: LEGEND_ICONS.route },
-      ]
-    : [
-        { tone: "green" as const, label: "Ви", icon: LEGEND_ICONS.client },
-        ...(hasPartner
-          ? [{ tone: "amber" as const, label: "Партнер", icon: LEGEND_ICONS.partner }]
-          : []),
-        ...(hasDestination
-          ? [{ tone: "blue" as const, label: "Куди", icon: LEGEND_ICONS.destination }]
-          : []),
-        ...(hasDirectory
-          ? [{ tone: "slate" as const, label: "Сервіс", icon: LEGEND_ICONS.service }]
-          : []),
-        ...(hasRequests
-          ? [{ tone: "red" as const, label: "Заявка", icon: LEGEND_ICONS.request }]
-          : []),
-      ]
-
-  if (collapsed) {
-    return (
-      <button
-        type="button"
-        className={`pomich-map-legend-fab${entered ? " is-entered" : ""}${overlayMode ? " pomich-map-legend-fab--overlay" : ""}`}
-        onClick={toggle}
-        aria-expanded={false}
-        aria-label="Показати легенду карти"
-        title="Легенда"
-      >
-        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
-          <rect x="3" y="4.5" width="3" height="3" rx="1" fill="currentColor" />
-          <rect x="3" y="8.5" width="3" height="3" rx="1" fill="currentColor" />
-          <rect x="3" y="12.5" width="3" height="3" rx="1" fill="currentColor" />
-          <path d="M8.5 6h8M8.5 10h8M8.5 14h8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-        </svg>
-      </button>
-    )
-  }
-
-  return (
-    <div
-      className={`pomich-map-legend-box${entered ? " is-entered" : ""}${overlayMode ? " pomich-map-legend-box--overlay" : ""}`}
-      role="group"
-      aria-label="Легенда карти"
-    >
-      <div className="pomich-map-legend-head">
-        <span className="pomich-map-legend-title">Легенда</span>
-        <button
-          type="button"
-          className="pomich-map-legend-toggle"
-          onClick={toggle}
-          aria-expanded={true}
-          aria-label="Сховати легенду"
-          title="Сховати"
-        >
-          <svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">
-            <path d="M4 6.2 8 10l4-3.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      </div>
-      <div className="pomich-map-legend-list">
-        {items.map((item, index) => (
-          <MapLegendItem
-            key={item.label}
-            tone={item.tone}
-            label={item.label}
-            icon={item.icon}
-            delayMs={40 + index * 45}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}
-
-
-
-
 function LocateCrosshairIcon({ spinning = false }: { spinning?: boolean }) {
   return (
     <svg
@@ -1175,6 +895,8 @@ interface RouteMapProps {
   full?: boolean
 
   showBadges?: boolean
+
+  showAddressBadge?: boolean
 
   showAllProviders?: boolean
 
@@ -1263,13 +985,15 @@ export function RouteMap({
 
   showBadges = true,
 
+  showAddressBadge = true,
+
   showAllProviders = false,
 
   showDirectoryProviders = true,
 
   directoryOnly = false,
 
-  userLocation,
+  userLocation: suppliedUserLocation,
 
   onUserLocationChange,
 
@@ -1325,7 +1049,7 @@ export function RouteMap({
     !onPick && (directoryOnly || directoryScope === "all-ukraine")
   const effectiveShowOccupiedOverlay = showUkraineMask
   const effectiveZoom = mapZoom ?? (ukraineWideView ? 6 : 13)
-  const effectiveCenter: LatLngTuple = ukraineWideView ? [48.5, 31.5] : toTuple(providerPosition ?? userLocation ?? pickup)
+  const effectiveCenter: LatLngTuple = ukraineWideView ? [48.5, 31.5] : toTuple(providerPosition ?? suppliedUserLocation ?? pickup)
   const initialCenterRef = useRef<LatLngTuple>(effectiveCenter)
   const [markerDragging, setMarkerDragging] = useState(false)
   const [occupiedPickHint, setOccupiedPickHint] = useState<string | undefined>()
@@ -1334,7 +1058,8 @@ export function RouteMap({
 
   const [localGeoError, setLocalGeoError] = useState<string | undefined>()
 
-  const [localLocatePoint, setLocalLocatePoint] = useState<LatLngTuple | null>(null)
+  const [localLocatePoint, setLocalLocatePoint] = useState<Point>()
+  const userLocation = suppliedUserLocation ?? localLocatePoint
 
   const [localLocateTrigger, setLocalLocateTrigger] = useState(0)
 
@@ -1444,25 +1169,21 @@ export function RouteMap({
       return
     }
 
-    if (typeof navigator !== "undefined" && "geolocation" in navigator) {
-      setOriginGeoRequesting(true)
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const point = { lat: position.coords.latitude, lng: position.coords.longitude }
-          onUserLocationChange?.(point)
-          setOriginGeoRequesting(false)
-          loadNavigationRoute(point, target)
-        },
-        () => {
-          setOriginGeoRequesting(false)
-          setOriginSheetOpen(true)
-        },
-        { enableHighAccuracy: true, timeout: 10000 },
-      )
-      return
-    }
-
-    setOriginSheetOpen(true)
+    setOriginGeoRequesting(true)
+    requestCurrentPosition(
+      (point) => {
+        setLocalLocatePoint(point)
+        onUserLocationChange?.(point)
+        setOriginGeoRequesting(false)
+        loadNavigationRoute(point, target)
+      },
+      (message) => {
+        setOriginGeoRequesting(false)
+        setOriginError(message)
+        setOriginSheetOpen(true)
+      },
+      { mode: "explicit", requireFresh: true },
+    )
   }
 
   const handleProviderRoute = (item: ProviderAvailability) => {
@@ -1486,26 +1207,22 @@ export function RouteMap({
   }
 
   const handleRequestOriginGeo = () => {
-    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-      setOriginError("Геолокація недоступна у цьому браузері.")
-      return
-    }
     setOriginGeoRequesting(true)
     setOriginError(undefined)
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const point = { lat: position.coords.latitude, lng: position.coords.longitude }
+    requestCurrentPosition(
+      (point) => {
+        setLocalLocatePoint(point)
         onUserLocationChange?.(point)
         setOriginGeoRequesting(false)
         if (pendingNavTarget) {
           loadNavigationRoute(point, pendingNavTarget)
         }
       },
-      () => {
+      (message) => {
         setOriginGeoRequesting(false)
-        setOriginError("Не вдалося отримати геолокацію. Дозвольте доступ або вкажіть адресу вручну.")
+        setOriginError(message)
       },
-      { enableHighAccuracy: true, timeout: 10000 },
+      { mode: "explicit", requireFresh: true },
     )
   }
 
@@ -1598,6 +1315,7 @@ export function RouteMap({
 
 
   const center = providerPosition ? toTuple(providerPosition) : userLocation ? toTuple(userLocation) : toTuple(pickup)
+  const explicitlyRecenter = recenterTrigger > 0 && (!ukraineWideView || Boolean(userLocation))
   // Follow live GPS with speed-based zoom on any open map (with or without a route polyline).
   // Prefer the partner marker when present; otherwise follow the viewer (client/partner) point.
   // Disable follow while the user is actively picking a destination (onPick + destination set).
@@ -1689,9 +1407,8 @@ export function RouteMap({
     setLocalGeoLoading(true)
     requestCurrentPosition(
       (point) => {
-        const tuple: LatLngTuple = [point.lat, point.lng]
         setLocalGeoLoading(false)
-        setLocalLocatePoint(tuple)
+        setLocalLocatePoint(point)
         setLocalLocateTrigger((value) => value + 1)
         onUserLocationChange?.(point)
         if (locationPickMode) {
@@ -1707,7 +1424,7 @@ export function RouteMap({
         setLocalGeoLoading(false)
         setLocalGeoError(message)
       },
-      { mode: "explicit" },
+      { mode: "explicit", requireFresh: true },
     )
   }
 
@@ -1778,11 +1495,11 @@ export function RouteMap({
             compact={overlayMode}
           />
         ) : null}
-        {recenterTrigger > 0 && !ukraineWideView ? (
+        {explicitlyRecenter ? (
           <MapExplicitRecenter point={center} trigger={recenterTrigger} sheetSnap={sheetSnap} overlayMode={overlayMode} />
         ) : null}
         {localLocateTrigger > 0 && localLocatePoint ? (
-          <MapLocateFlyTo point={localLocatePoint} trigger={localLocateTrigger} sheetSnap={sheetSnap} overlayMode={overlayMode} />
+          <MapLocateFlyTo point={toTuple(localLocatePoint)} trigger={localLocateTrigger} sheetSnap={sheetSnap} overlayMode={overlayMode} />
         ) : null}
         {followMotionPoint ? (
           <MapDebouncedFollow
@@ -1794,9 +1511,9 @@ export function RouteMap({
             overlayMode={overlayMode}
           />
         ) : null}
-        {(Boolean(followMotionPoint) || (recenterTrigger > 0 && !ukraineWideView) || localLocateTrigger > 0) && (overlayMode || sheetSnap) ? (
+        {(Boolean(followMotionPoint) || explicitlyRecenter || localLocateTrigger > 0) && (overlayMode || sheetSnap) ? (
           <MapKeepVisibleAboveSheet
-            point={localLocatePoint ?? followMotionPoint ?? center}
+            point={localLocatePoint ? toTuple(localLocatePoint) : followMotionPoint ?? center}
             sheetSnap={sheetSnap}
             overlayMode={overlayMode}
             active
@@ -1886,6 +1603,7 @@ export function RouteMap({
           <Marker
             position={toTuple(pickup)}
             icon={pickupIcon}
+            title={locationPickMode ? "Оберіть місце подачі" : "Місце подачі"}
             draggable={locationPickMode}
             eventHandlers={
               locationPickMode
@@ -1942,6 +1660,7 @@ export function RouteMap({
                   key={item.id}
                   position={toTuple(point)}
                   icon={liveProviderIcon}
+                  title={`Партнер · ${item.name}`}
                   eventHandlers={
                     onProviderSelect
                       ? {
@@ -1984,6 +1703,7 @@ export function RouteMap({
                   key={pin.offerId ?? pin.id}
                   position={toTuple(point)}
                   icon={requestIcon}
+                  title={`Заявка · ${getProviderCapabilityLabel(pin.service)}`}
                   zIndexOffset={1200}
                   eventHandlers={{
                     click: () => {
@@ -2057,7 +1777,7 @@ export function RouteMap({
 
         {!directoryOnly && destination ? (
 
-          <Marker position={toTuple(destination)} icon={destinationIcon}>
+          <Marker position={toTuple(destination)} icon={destinationIcon} title="Пункт призначення">
 
             <Popup>Пункт призначення</Popup>
 
@@ -2067,7 +1787,7 @@ export function RouteMap({
 
         {!directoryOnly && providerPosition ? (
 
-          <Marker position={toTuple(providerPosition)} icon={partnerIcon}>
+          <Marker position={toTuple(providerPosition)} icon={partnerIcon} title="Партнер · у дорозі">
 
             <Popup>
               {(providers ?? []).find(
@@ -2085,7 +1805,7 @@ export function RouteMap({
 
         {navOrigin && !userLocation ? (
 
-          <Marker position={toTuple(navOrigin)} icon={pickupIcon}>
+          <Marker position={toTuple(navOrigin)} icon={pickupIcon} title="Старт маршруту">
 
             <Popup>Старт маршруту</Popup>
 
@@ -2095,7 +1815,7 @@ export function RouteMap({
 
         {userLocation && !locationPickMode ? (
 
-          <Marker position={toTuple(userLocation)} icon={userLocationIcon}>
+          <Marker position={toTuple(userLocation)} icon={userLocationIcon} title="Ваше місцезнаходження">
 
             <Popup>Ваше місцезнаходження</Popup>
 
@@ -2138,7 +1858,7 @@ export function RouteMap({
         </div>
       ) : null}
 
-      {showBadges && displaySubtitle && !hideMapChrome ? (
+      {showBadges && showAddressBadge && displaySubtitle && !hideMapChrome ? (
         <div className="pomich-map-address-pill">
           <Icon name="pin" size={16} />
           {displaySubtitle}
@@ -2292,17 +2012,6 @@ export function RouteMap({
             Допомога поруч
           </button>
         )
-      ) : null}
-
-      {showBadges && !hideMapChrome && !showMapTools ? (
-        <MapLegend
-          directoryOnly={directoryOnly}
-          hasDestination={Boolean(destination)}
-          hasPartner={Boolean(providerPosition)}
-          hasDirectory={directoryProviders.length > 0 && !directoryMarkersHidden}
-          hasRequests={visibleRequestPins.length > 0}
-          overlayMode={overlayMode}
-        />
       ) : null}
 
       {occupiedPickHint ? (

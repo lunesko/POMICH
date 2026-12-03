@@ -29,6 +29,7 @@ from bot.telegram_config import (
     get_telegram_bot_config,
     get_telegram_bot_configs,
     get_telegram_bot_token,
+    get_telegram_otp_bot_token,
     get_telegram_web_app_url,
     load_local_env,
     normalize_telegram_bot_kind,
@@ -700,10 +701,15 @@ def send_message(
     parse_mode: str | None = None,
     kind: TelegramBotKind | str | None = "customer",
     timeout: int = 5,
+    require_role_token: bool = False,
 ) -> dict[str, Any]:
     bot_kind = normalize_telegram_bot_kind(kind) or "customer"
     try:
-        return TelegramBotClient(kind=bot_kind).send_message(
+        token = get_telegram_otp_bot_token(bot_kind) if require_role_token else None
+        if require_role_token and not token:
+            raise TelegramApiError("Telegram OTP bot token is not configured for this role")
+        client = TelegramBotClient(token=token, kind=bot_kind) if token else TelegramBotClient(kind=bot_kind)
+        return client.send_message(
             chat_id, text, parse_mode=parse_mode, timeout=timeout
         )
     except TelegramApiError as exc:
@@ -716,10 +722,15 @@ def delete_message(
     *,
     kind: TelegramBotKind | str | None = "customer",
     timeout: int = 5,
+    require_role_token: bool = False,
 ) -> dict[str, Any]:
     bot_kind = normalize_telegram_bot_kind(kind) or "customer"
     try:
-        return TelegramBotClient(kind=bot_kind).delete_message(chat_id, message_id, timeout=timeout)
+        token = get_telegram_otp_bot_token(bot_kind) if require_role_token else None
+        if require_role_token and not token:
+            raise TelegramApiError("Telegram OTP bot token is not configured for this role")
+        client = TelegramBotClient(token=token, kind=bot_kind) if token else TelegramBotClient(kind=bot_kind)
+        return client.delete_message(chat_id, message_id, timeout=timeout)
     except TelegramApiError as exc:
         return {"ok": False, "error": str(exc)}
 

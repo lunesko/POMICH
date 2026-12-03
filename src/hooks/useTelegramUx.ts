@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { applyTelegramTheme, enableTelegramPageScroll, syncAppViewportHeight, telegramHaptic, type TelegramWebApp } from "../telegram"
 import { useMobileCompact } from "./useMobileCompact"
 import { useTelegram } from "./useTelegram"
@@ -113,28 +113,53 @@ export function useTelegramMainButton(config: MainButtonConfig) {
   }, [isTelegram, webApp, text, visible, enabled, loading, onClick])
 }
 
-export function useTelegramBackButton(config: BackButtonConfig) {
+/** Return true only when native Telegram Back replaced the matching in-page action. */
+export function useTelegramBackButton(config: BackButtonConfig): boolean {
   const { webApp, isTelegram } = useTelegram()
   const { visible = false, onClick } = config
+  const backButton = webApp?.BackButton
+  const callback = useRef(onClick)
+  const [activeButton, setActiveButton] = useState<typeof backButton>()
+  const enabled = isTelegram && visible && Boolean(onClick)
 
   useEffect(() => {
-    const backButton = webApp?.BackButton
-    if (!isTelegram || !backButton) return
+    callback.current = onClick
+  }, [onClick])
 
-    const handler = () => onClick?.()
+  useEffect(() => {
+    setActiveButton(undefined)
+    if (!enabled || !backButton || !webApp) return
+    if (
+      typeof backButton.onClick !== "function" || typeof backButton.offClick !== "function" ||
+      typeof backButton.show !== "function" || typeof backButton.hide !== "function"
+    ) return
 
-    if (!visible) {
-      backButton.hide()
-      backButton.offClick(handler)
-      return () => backButton.offClick(handler)
+    const handler = () => callback.current?.()
+    const cleanup = () => {
+      // A partially initialized bridge should not suppress the web control.
+      try { backButton.offClick(handler) } catch { /* bridge unavailable */ }
+      try { backButton.hide() } catch { /* bridge unavailable */ }
     }
 
-    backButton.show()
-    backButton.onClick(handler)
-
-    return () => {
-      backButton.offClick(handler)
-      backButton.hide()
+    try {
+      // Native Back was introduced in Telegram Bot API 6.1.
+      const [major, minor] = (webApp.version ?? "").split(".").map(Number)
+      const supported = webApp.isVersionAtLeast
+        ? webApp.isVersionAtLeast("6.1")
+        : major > 6 || (major === 6 && minor >= 1)
+      if (!supported) return
+      backButton.onClick(handler)
+      backButton.show()
+      if (backButton.isVisible !== true) {
+        cleanup()
+        return
+      }
+      setActiveButton(backButton)
+      return cleanup
+    } catch {
+      cleanup()
     }
-  }, [isTelegram, webApp, visible, onClick])
+  }, [backButton, enabled, webApp])
+
+  return Boolean(enabled && activeButton && activeButton === backButton)
 }

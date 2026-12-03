@@ -4,12 +4,23 @@ import { PrimaryButton } from "./PrimaryButton"
 import { StatusPill } from "./StatusPill"
 import { SecondaryButton } from "./SecondaryButton"
 import Icon from "./Icon"
+import BrandLogo from "./BrandLogo"
 import RatingStars from "./RatingStars"
 import { OrderReviewPanel } from "./OrderReviewPanel"
 
 afterEach(cleanup)
 
 describe("SVG interface semantics", () => {
+  it("retains the original mascot and wordmark artwork on light and dark surfaces", () => {
+    const { rerender } = render(<BrandLogo compact />)
+    expect(screen.getByRole("img", { name: "POMICH" })).toHaveAttribute("src", "/pomich-logo-transparent.png")
+    rerender(<BrandLogo compact wordmarkOnDark />)
+    const artwork = screen.getByRole("img", { name: "POMICH" })
+    expect(artwork).toHaveAttribute("src", "/pomich-logo-transparent.png")
+    expect(artwork).toHaveAttribute("width", "2172")
+    expect(artwork).toHaveAttribute("height", "724")
+    expect(artwork.nextElementSibling).toHaveAttribute("aria-hidden", "true")
+  })
   it("keeps the call action's accessible name and behavior", () => {
     const click = vi.fn()
     const { container } = render(<SecondaryButton label={<><Icon name="phone" /> Подзвонити</>} onClick={click} />)
@@ -22,6 +33,7 @@ describe("SVG interface semantics", () => {
   it("preserves a contextual loading label and prevents repeated submission", () => {
     const { rerender } = render(<PrimaryButton label="Надсилаємо заявку…" loading />)
     expect(screen.getByRole("button", { name: "Надсилаємо заявку…" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Надсилаємо заявку…" })).toHaveAttribute("aria-busy", "true")
     rerender(<PrimaryButton label="Зберегти" loading loadingLabel="Зберігаємо…" />)
     expect(screen.getByRole("button", { name: "Зберігаємо…" })).toBeDisabled()
   })

@@ -30,6 +30,7 @@ import useApproachOrder from "../../hooks/useApproachOrder"
 import { etaRangeLabel, providerLocationFresh } from "../../lib/orderReliability"
 import { RideScreen, RideScreenFooterContext } from "../layout/RideScreen"
 import ServiceIcon from "../ui/ServiceIcon"
+import ServiceArtwork from "../ui/ServiceArtwork"
 import {
   calculateDistanceKm,
   calculatePrice,
@@ -119,7 +120,7 @@ import { formatLocalPhoneDisplay, nationalDigitsFromPhone, phoneInputValueFromSt
 import { validatePersonName } from "../../lib/personName"
 import { CitySelect } from "../ui/CitySelect"
 import { useConfirmDialog } from "../ui/ConfirmDialog"
-import { isUkraineServiceCity, normalizeServiceCity, nearestServiceCity, resolveServiceCityFromGeo } from "../../lib/ukraineCities"
+import { normalizeServiceCity, nearestServiceCity, resolveServiceCityFromGeo } from "../../lib/ukraineCities"
 import {
   resolveDisplayedServiceCity,
   writeCityUserPicked,
@@ -446,26 +447,17 @@ function CustomerTrustPanel({
   profile,
   saving,
   error,
-  customerToken,
-  isTelegram,
-  onChange,
   onVerify,
-  onVerified,
 }: {
   profile: CustomerProfile
   saving: boolean
   error?: string
-  customerToken?: string
-  isTelegram?: boolean
-  onChange: (patch: Partial<CustomerProfile>) => void
-  onVerify: () => void
-  onVerified: (profile: CustomerProfile) => void
+  onVerify: (profile: CustomerProfile) => void
 }) {
   const [draft, setDraft] = useState({
     name: profile.name || "",
     phone: phoneInputValueFromStored(profile.phone),
     email: profile.email || "",
-    city: isUkraineServiceCity(profile.city) ? String(profile.city).trim() : "",
   })
 
   useEffect(() => {
@@ -474,7 +466,6 @@ function CustomerTrustPanel({
         name: profile.name || "",
         phone: phoneInputValueFromStored(profile.phone),
         email: profile.email || "",
-        city: isUkraineServiceCity(profile.city) ? String(profile.city).trim() : "",
       }
       const currentPhoneValid = validateUkraineMobilePhone(current.phone).valid
       const nextPhoneValid = validateUkraineMobilePhone(next.phone).valid
@@ -484,11 +475,10 @@ function CustomerTrustPanel({
       if (!currentPhoneValid && nextPhoneValid) next.phone = next.phone
       return next
     })
-  }, [profile.id, profile.name, profile.phone, profile.email, profile.city])
+  }, [profile.id, profile.name, profile.phone, profile.email])
 
   const patchDraft = (patch: Partial<CustomerProfile>) => {
     setDraft((current) => ({ ...current, ...patch }))
-    onChange(patch)
   }
 
   const checklist = getProfileChecklist({ ...profile, ...draft })
@@ -534,15 +524,6 @@ function CustomerTrustPanel({
           <span style={{ color: MUTED, fontSize: 12, fontWeight: 850 }}>Email</span>
           <input value={draft.email} onChange={(event) => patchDraft({ email: event.target.value })} inputMode="email" placeholder="email@example.com" className="pomich-form-input" style={{ color: DARK }} />
         </label>
-        <CitySelect
-          value={draft.city || ""}
-          onChange={(city) => {
-            patchDraft({ city })
-            writePreferredCity(city)
-            writeCityUserPicked(true)
-          }}
-          label="Місто для довідника СТО/АЗС"
-        />
       </div>
 
       <div style={{ border: `1px solid ${BORDER}`, borderRadius: 14, padding: 12, background: SURFACE_TONE }}>
@@ -557,20 +538,9 @@ function CustomerTrustPanel({
         </div>
       </div>
 
-      <button onClick={onVerify} disabled={saving || !draftComplete} style={{ minHeight: 42, borderRadius: 14, border: "none", background: saving || !draftComplete ? GHOST : BRAND, color: saving || !draftComplete ? MUTED : "#fff", fontFamily: "inherit", fontWeight: 950, cursor: saving || !draftComplete ? "not-allowed" : "pointer", display: isTelegram ? "none" : undefined }}>
+      <button onClick={() => onVerify({ ...profile, ...draft })} disabled={saving || !draftComplete} style={{ minHeight: 42, borderRadius: 14, border: "none", background: saving || !draftComplete ? GHOST : BRAND, color: saving || !draftComplete ? MUTED : "#fff", fontFamily: "inherit", fontWeight: 950, cursor: saving || !draftComplete ? "not-allowed" : "pointer" }}>
         {saving ? "Зберігаємо…" : "Зберегти профіль"}
       </button>
-      {!isCustomerVerified(profile) && draftComplete ? (
-        <OtpVerificationPanel
-          profile={{ ...profile, ...draft }}
-          customerToken={customerToken}
-          isTelegram={isTelegram}
-          phone={draft.phone}
-          email={draft.email}
-          compact
-          onVerified={onVerified}
-        />
-      ) : null}
       {error ? <div style={{ background: "var(--pomich-error-bg)", color: "var(--pomich-error-text)", borderRadius: 12, padding: 10, fontSize: 12, fontWeight: 850 }}>{error}</div> : null}
     </div>
   )
@@ -582,18 +552,10 @@ function HomeStep({
   serviceCity,
   providers,
   providersLoading,
-  customerProfile,
-  customerVerificationSaving,
-  customerVerificationError,
-  customerToken,
-  isTelegram,
   geoLoading,
   geoError,
   recenterTrigger,
   geoSpeedMps = null,
-  onProfileChange,
-  onVerifyCustomer,
-  onProfileVerified,
   onRetryGeo,
   onOpenGeoSettings,
   onServiceCityChange,
@@ -604,30 +566,17 @@ function HomeStep({
   serviceCity: string
   providers: ProviderAvailability[]
   providersLoading: boolean
-  customerProfile: CustomerProfile
-  customerVerificationSaving: boolean
-  customerVerificationError?: string
-  customerToken?: string
-  isTelegram?: boolean
   geoLoading: boolean
   geoError?: string
   recenterTrigger: number
   geoSpeedMps?: number | null
-  onProfileChange: (patch: Partial<CustomerProfile>) => void
-  onVerifyCustomer: () => void
-  onProfileVerified: (profile: CustomerProfile) => void
   onRetryGeo: () => void
   onOpenGeoSettings?: () => void
   onServiceCityChange: (city: string) => void
   onSelect: (service: ServiceKey) => void
 }) {
   const nearby = nearbyProvidersFor(pickup, providers)
-  const profileReady = isCustomerReadyForOrder(customerProfile)
   const [showOtherProblems, setShowOtherProblems] = useState(false)
-
-  const handleSelect = (service: ServiceKey) => {
-    onSelect(service)
-  }
 
   const problemGrid = (
     <div className="pomich-problem-grid">
@@ -635,12 +584,12 @@ function HomeStep({
         <button
           key={card.key}
           type="button"
-          onClick={() => handleSelect(card.key)}
-                    className="pomich-problem-card"
+          onClick={() => onSelect(card.key)}
+          className="pomich-problem-card"
           style={{ animationDelay: `${index * 50}ms`, opacity: 1 }}
         >
           <span className="pomich-problem-card__icon" aria-hidden="true">
-            <ServiceIcon service={card.key} size={32} />
+            <ServiceArtwork service={card.key} />
           </span>
           <span className="pomich-problem-card__label">{card.label}</span>
           <span className="pomich-problem-card__hint">{card.hint}</span>
@@ -694,12 +643,12 @@ function HomeStep({
                 <button
                   key={card.key}
                   type="button"
-                  onClick={() => handleSelect(card.key)}
-                                    className="pomich-service-row"
+                  onClick={() => onSelect(card.key)}
+                  className="pomich-service-row"
                   style={{ background: CARD, opacity: 1 }}
                 >
-                  <span className="pomich-service-row__icon" style={{ background: SURFACE_TONE }}>
-                    <span aria-hidden="true"><ServiceIcon service={card.key} size={32} /></span>
+                  <span className="pomich-service-row__icon pomich-service-row__icon--artwork" aria-hidden="true">
+                    <ServiceArtwork service={card.key} />
                   </span>
                   <span style={{ minWidth: 0 }}>
                     <span className="pomich-service-row__label">{card.label}</span>
@@ -749,7 +698,7 @@ function HomeStep({
             <button
               key={card.key}
               type="button"
-              onClick={() => handleSelect(card.key)}
+              onClick={() => onSelect(card.key)}
                             className="pomich-problem-card pomich-problem-card--peek"
               style={{ opacity: 1 }}
             >
@@ -772,7 +721,7 @@ function LocationStep({
   geoError,
   recenterTrigger,
   geoSpeedMps = null,
-  isTelegram,
+  hideBack,
   onPick,
   onRetryGeo,
   onBack,
@@ -786,7 +735,7 @@ function LocationStep({
   geoError?: string
   recenterTrigger: number
   geoSpeedMps?: number | null
-  isTelegram?: boolean
+  hideBack?: boolean
   onPick: (point: Point) => void
   onRetryGeo: () => void
   onBack: () => void
@@ -812,7 +761,7 @@ function LocationStep({
       </div>
       <div data-sheet-full>
       <StepBadge step={2} total={serviceRequiresDestination(serviceKey) ? 5 : 4} label="Де ви зараз?" />
-      <StepBack onBack={onBack} hide={isTelegram} />
+      <StepBack onBack={onBack} hide={hideBack} />
       <SheetHeading title="Де ви зараз?" subtitle="Це місце, де вас знайде партнер. Перетягніть маркер на карті або натисніть, щоб уточнити." />
 
       <div style={{ marginTop: 14, border: `1px solid ${BORDER}`, borderRadius: 18, padding: "4px 14px 10px", background: SURFACE_TONE }}>
@@ -848,6 +797,7 @@ function DestinationStep({
   value,
   serviceKey,
   geoSpeedMps = null,
+  hideBack,
   isTelegram,
   onPick,
   onResolvedAddress,
@@ -864,6 +814,7 @@ function DestinationStep({
   value: string
   serviceKey: ServiceKey
   geoSpeedMps?: number | null
+  hideBack?: boolean
   isTelegram?: boolean
   onPick: (point: Point) => void
   onResolvedAddress: (point: Point, label: string) => void
@@ -912,7 +863,7 @@ function DestinationStep({
       </div>
       <div data-sheet-full>
       <StepBadge step={3} total={5} label="Куди доставити авто?" />
-      <StepBack onBack={onBack} hide={isTelegram} />
+      <StepBack onBack={onBack} hide={hideBack} />
       <SheetHeading title={title} subtitle={subtitle} />
 
       <div style={{ marginTop: 16, border: `1px solid ${BORDER}`, borderRadius: 18, padding: "4px 14px", background: SURFACE_TONE }}>
@@ -980,7 +931,7 @@ function DestinationStep({
   )
 }
 
-function DetailsStep({ pickup, destination, details, isTelegram, onChange, onNext, onBack }: { pickup: Point; destination: Point; details: ServiceDetails; isTelegram?: boolean; onChange: (details: ServiceDetails) => void; onNext: () => void; onBack: () => void }) {
+function DetailsStep({ pickup, destination, details, hideBack, isTelegram, onChange, onNext, onBack }: { pickup: Point; destination: Point; details: ServiceDetails; hideBack?: boolean; isTelegram?: boolean; onChange: (details: ServiceDetails) => void; onNext: () => void; onBack: () => void }) {
   const questions = serviceDetailQuestions(details.service, details.answers)
   const heading = serviceDetailsHeadings[details.service]
   const emergency = serviceDetailsEmergency(details)
@@ -990,7 +941,7 @@ function DetailsStep({ pickup, destination, details, isTelegram, onChange, onNex
   return (
     <RideScreen pickup={pickup} mapSubtitle="Чернетка заявки">
       <StepBadge step={currentStep} total={totalSteps} label="Деталі допомоги" />
-      <StepBack onBack={onBack} hide={isTelegram} />
+      <StepBack onBack={onBack} hide={hideBack} />
       <SheetHeading title={heading.title} subtitle={heading.subtitle} />
 
       <div style={{ marginTop: 16, display: "grid", gap: 18 }}>
@@ -1068,10 +1019,10 @@ function ReviewStep({
   customerComment,
   onCustomerCommentChange,
   loading,
+  hideBack,
   isTelegram,
   onConfirm,
   canSubmit,
-  contactForm,
   onBack
 }: {
   serviceLabel: string
@@ -1084,10 +1035,10 @@ function ReviewStep({
   customerComment: string
   onCustomerCommentChange: (value: string) => void
   loading: boolean
+  hideBack?: boolean
   isTelegram?: boolean
   onConfirm: () => void
   canSubmit: boolean
-  contactForm?: ReactNode
   onBack: () => void
 }) {
   const showDestination = serviceRequiresDestination(serviceKey) && Boolean(destination.trim())
@@ -1101,7 +1052,7 @@ function ReviewStep({
       mapSubtitle="Чернетка — перевірка заявки"
     >
       <StepBadge step={totalSteps} total={totalSteps} label="Перевірте заявку" />
-      <StepBack onBack={onBack} hide={isTelegram} />
+      <StepBack onBack={onBack} hide={hideBack} />
       <SheetHeading title="Перевірте заявку" subtitle="Партнер запропонує ціну. Ви окремо підтвердите її перед виїздом; до цього можете відмовитися." />
 
       <div style={{ marginTop: 16, border: `1px solid ${BORDER}`, borderRadius: 18, padding: "4px 14px", background: SURFACE_TONE }}>
@@ -1150,7 +1101,6 @@ function ReviewStep({
       </div>
 
       {serviceKey === "fuel" ? <p role="status">{serviceDetails.answers.fuelType === "unknown" ? "Тип пального потрібно уточнити з партнером до доставки. " : ""}Вартість пального оплачується окремо від доставки.</p> : null}
-      {contactForm}
       <div style={{ marginTop: 16 }}>
         {isTelegram ? null : <PrimaryButton label="Надіслати заявку" onClick={onConfirm} loading={loading} disabled={loading || !canSubmit || (serviceKey === "mechanic" && serviceDetails.answers.issue === "other" && customerComment.trim().length < 5)} />}
       </div>
@@ -1471,14 +1421,22 @@ function InProgressStep({ orderId, status, order, pickup, destination, cancelErr
   )
 }
 
-export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {}) {
+export default function CustomerFlow({
+  onLogout,
+  initialService,
+  onInitialServiceConsumed,
+}: {
+  onLogout?: () => void
+  initialService?: ServiceKey
+  onInitialServiceConsumed?: () => void
+} = {}) {
   const confirm = useConfirmDialog()
   const telegramContext = useMemo(() => getTelegramContext(), [])
   const initialCustomerId = useMemo(() => readPersistedCustomerId(telegramContext.chatId), [telegramContext.chatId])
   const [customerId, setCustomerId] = useState(initialCustomerId)
   const [customerAccessToken, setCustomerAccessToken] = useState<string | undefined>(() => readStoredAuthSession(authSessionStorageKey("customer", initialCustomerId), "customer", initialCustomerId))
   const customerAuthToken = customerAccessToken
-  const restoredDraft = useMemo(() => {
+  const savedDraft = useMemo(() => {
     try {
       const value = JSON.parse(window.sessionStorage.getItem(`pomichDraft:${initialCustomerId}`) || "null")
       if (value && Date.now() - value.savedAt < 12 * 60 * 60 * 1000 && ["home", "location", "destination", "details", "review"].includes(value.screen) && ["tow", "battery", "wheel", "fuel", "lockout", "mechanic"].includes(value.selectedService)) return value
@@ -1486,17 +1444,26 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
     return undefined
   }, [initialCustomerId])
   const restoredActiveOrder = useMemo(() => readActiveOrder(), [])
+  // An active order or a form already in progress is more important than a
+  // shortcut from the catalog. A home-only save contains no in-progress form.
+  const landingEntry = initialService && !restoredActiveOrder && (!savedDraft || savedDraft.screen === "home")
+    ? initialService
+    : undefined
+  const restoredDraft = landingEntry ? undefined : savedDraft
+  useEffect(() => {
+    if (initialService) onInitialServiceConsumed?.()
+  }, [initialService, onInitialServiceConsumed])
   const [screen, setScreen] = useState<Screen>(() => {
     const restoredStatus = restoredActiveOrder?.status
-    if (!restoredStatus) return restoredDraft?.screen || "home"
+    if (!restoredStatus) return landingEntry ? "location" : restoredDraft?.screen || "home"
     const normalized = normalizeOrderStatus(restoredStatus)
     return normalized === "draft" ? "home" : screenForOrderStatus(normalized)
   })
-  const [selectedService, setSelectedService] = useState<ServiceKey>(restoredDraft?.selectedService || "tow")
+  const [selectedService, setSelectedService] = useState<ServiceKey>(landingEntry ?? restoredDraft?.selectedService ?? "tow")
   const [destination, setDestination] = useState<string>(restoredDraft?.destination || "")
   const [destinationCandidate, setDestinationCandidate] = useState(Boolean(restoredDraft?.destinationCandidate))
   const [destinationResolved, setDestinationResolved] = useState(Boolean(restoredDraft?.destinationResolved))
-  const [serviceDetails, setServiceDetails] = useState<ServiceDetails>(() => restoredDraft?.serviceDetails || createServiceDetails("tow"))
+  const [serviceDetails, setServiceDetails] = useState<ServiceDetails>(() => restoredDraft?.serviceDetails || createServiceDetails(selectedService))
   const [customerComment, setCustomerComment] = useState<string>(restoredDraft?.customerComment || "")
   const [loading, setLoading] = useState(false)
   const [priceConfirming, setPriceConfirming] = useState(false)
@@ -2367,8 +2334,8 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
       .catch(() => setSyncError(true))
   }, [orderId, customerAuthToken])
 
-  const verifyCustomerProfile = async () => {
-    const phoneValidation = validateUkraineMobilePhone(customerProfile.phone || "")
+  const verifyCustomerProfile = async (draft: CustomerProfile) => {
+    const phoneValidation = validateUkraineMobilePhone(draft.phone || "")
     if (!phoneValidation.valid) {
       setCustomerVerificationError(phoneValidation.error || "Введіть коректний номер телефону")
       return
@@ -2379,11 +2346,11 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
     try {
       const customerSession = await ensureCustomerSession()
       const savedProfile = await updateCustomerProfile(customerSession.customerId, {
-        name: customerProfile.name,
+        name: draft.name,
         phone: phoneValidation.e164,
-        email: customerProfile.email,
-        telegram: customerProfile.telegram,
-        city: customerProfile.city,
+        email: draft.email,
+        telegram: draft.telegram,
+        city: draft.city,
       }, customerSession.token)
       setCustomerProfile((profile) => ({ ...profile, ...savedProfile }))
       if (typeof window !== "undefined") {
@@ -2505,16 +2472,16 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
   }, [orderId, customerId, customerAuthToken, currentOrder?.customerId, currentOrder?.customerReview?.rating, customerReviewSaving])
 
   const { isTelegram, haptic } = useTelegramUx()
-  const profileReady = isCustomerReadyForOrder(customerProfile)
+  const needsContact = ["location", "destination", "details", "review"].includes(screen) && !isCustomerReadyForOrder(customerProfile)
 
   const goBackScreen = useCallback(() => {
     haptic("light")
-    if (screen === "location") setScreen("home")
+    if (needsContact || screen === "location") setScreen("home")
     else if (screen === "destination") setScreen("location")
     else if (screen === "details") setScreen(serviceRequiresDestination(selectedService) ? "destination" : "location")
     else if (screen === "review") setScreen("details")
     else setScreen("home")
-  }, [screen, haptic, selectedService])
+  }, [needsContact, screen, haptic, selectedService])
 
   const mainButtonOnClick = useCallback(() => {
     switch (screen) {
@@ -2592,18 +2559,34 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
 
   useTelegramMainButton({
     text: mainButtonText,
-    visible: isTelegram && mainButtonVisible,
+    visible: isTelegram && !needsContact && mainButtonVisible,
     enabled: mainButtonEnabled,
     loading: screen === "review" && loading,
     onClick: mainButtonOnClick,
   })
 
-  useTelegramBackButton({
+  const nativeStepBack = useTelegramBackButton({
     visible: isTelegram && ["location", "destination", "details", "review"].includes(screen),
     onClick: goBackScreen,
   })
 
   const screenContent = (() => {
+    if (needsContact) {
+      return (
+        <RideScreen pickup={pickup} defaultSnap="expanded">
+          <StepBack onBack={goBackScreen} hide={nativeStepBack} />
+          <SheetHeading title="Контакт для заявки" subtitle="Підтвердьте номер, щоб партнер міг зв’язатися з вами. Обрану послугу збережено." />
+          {isCustomerProfileComplete(customerProfile) && customerAuthToken ? (
+            <OtpVerificationPanel profile={customerProfile} customerToken={customerAuthToken} isTelegram={isTelegram}
+              telegramBotKind="customer" onVerified={setCustomerProfile} />
+          ) : (
+            <CustomerTrustPanel profile={customerProfile} saving={customerVerificationSaving}
+              error={customerVerificationError} onVerify={verifyCustomerProfile} />
+          )}
+        </RideScreen>
+      )
+    }
+
   switch (screen) {
     case "location":
       return (
@@ -2616,7 +2599,7 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
           geoError={geoError}
           recenterTrigger={geoRecenterTrigger}
           geoSpeedMps={geoSpeedMps}
-          isTelegram={isTelegram}
+          hideBack={nativeStepBack}
           onPick={(point) => applyPickup(point)}
           onRetryGeo={retryGeolocation}
           onBack={() => setScreen("home")}
@@ -2631,6 +2614,7 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
           value={destination}
           serviceKey={selectedService}
           geoSpeedMps={geoSpeedMps}
+          hideBack={nativeStepBack}
           isTelegram={isTelegram}
           onPick={setDestinationFromMap}
           onResolvedAddress={setDestinationFromAddress}
@@ -2644,7 +2628,7 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
         />
       )
     case "details":
-      return <DetailsStep pickup={pickup} destination={destinationPoint} details={serviceDetails} isTelegram={isTelegram} onChange={setServiceDetails} onBack={() => setScreen(serviceRequiresDestination(selectedService) ? "destination" : "location")} onNext={() => setScreen("review")} />
+      return <DetailsStep pickup={pickup} destination={destinationPoint} details={serviceDetails} hideBack={nativeStepBack} isTelegram={isTelegram} onChange={setServiceDetails} onBack={() => setScreen(serviceRequiresDestination(selectedService) ? "destination" : "location")} onNext={() => setScreen("review")} />
     case "review":
       return (
         <ReviewStep
@@ -2658,9 +2642,9 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
           customerComment={customerComment}
           onCustomerCommentChange={setCustomerComment}
           loading={loading}
+          hideBack={nativeStepBack}
           isTelegram={isTelegram}
           canSubmit={isCustomerReadyForOrder(customerProfile)}
-          contactForm={!isCustomerReadyForOrder(customerProfile) ? <CustomerTrustPanel profile={customerProfile} saving={customerVerificationSaving} error={customerVerificationError} customerToken={customerAuthToken} isTelegram={isTelegram} onChange={(patch) => setCustomerProfile((profile) => ({ ...profile, ...patch }))} onVerify={verifyCustomerProfile} onVerified={(saved) => setCustomerProfile((profile) => ({ ...profile, ...saved }))} /> : undefined}
           onConfirm={submitOrder}
           onBack={() => setScreen("details")}
         />
@@ -2700,7 +2684,7 @@ export default function CustomerFlow({ onLogout }: { onLogout?: () => void } = {
       return <OrderErrorStep pickup={pickup} destination={destinationPoint} onRetry={() => setScreen("review")} showAction={!isTelegram} />
     case "home":
     default:
-      return <HomeStep pickup={pickup} locationLabel={`${geoState === "telegram" ? "Точка з Telegram — перевірте актуальність" : manualPickupRef.current ? "Точку обрано вручну" : geoState === "success" ? "Точка з пристрою — перевірте актуальність" : readCachedGeoPosition() ? "Збережена точка — перевірте актуальність" : "Карта за замовчуванням — оберіть точку або натисніть «Оновити»"}: ${addressLabel || geoMessage}`} serviceCity={serviceCity} providers={liveNearbyProviders} providersLoading={liveNearbyLoading} customerProfile={customerProfile} customerVerificationSaving={customerVerificationSaving} customerVerificationError={customerVerificationError} customerToken={customerAuthToken} isTelegram={isTelegram} geoLoading={geoLoading} geoError={geoError} recenterTrigger={geoRecenterTrigger} geoSpeedMps={geoSpeedMps} onProfileChange={(patch) => setCustomerProfile((profile) => ({ ...profile, ...patch }))} onVerifyCustomer={verifyCustomerProfile} onProfileVerified={(saved) => setCustomerProfile((profile) => ({ ...profile, ...saved }))} onRetryGeo={retryGeolocation} onOpenGeoSettings={openGeoSettings} onServiceCityChange={applyServiceCity} onSelect={(service) => { if (service !== selectedService) { setServiceDetails(createServiceDetails(service)); setCustomerComment(""); setDestination(""); setDestinationResolved(false); setDestinationPoint(pickup) }; setSelectedService(service); setScreen("location") }} />
+      return <HomeStep pickup={pickup} locationLabel={`${geoState === "telegram" ? "Точка з Telegram — перевірте актуальність" : manualPickupRef.current ? "Точку обрано вручну" : geoState === "success" ? "Точка з пристрою — перевірте актуальність" : readCachedGeoPosition() ? "Збережена точка — перевірте актуальність" : "Карта за замовчуванням — оберіть точку або натисніть «Оновити»"}: ${addressLabel || geoMessage}`} serviceCity={serviceCity} providers={liveNearbyProviders} providersLoading={liveNearbyLoading} geoLoading={geoLoading} geoError={geoError} recenterTrigger={geoRecenterTrigger} geoSpeedMps={geoSpeedMps} onRetryGeo={retryGeolocation} onOpenGeoSettings={openGeoSettings} onServiceCityChange={applyServiceCity} onSelect={(service) => { if (service !== selectedService) { setServiceDetails(createServiceDetails(service)); setCustomerComment(""); setDestination(""); setDestinationResolved(false); setDestinationPoint(pickup) }; setSelectedService(service); setScreen("location") }} />
   }
   })()
 

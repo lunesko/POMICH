@@ -592,7 +592,8 @@ def test_fastapi_telegram_customer_session_links_profile(monkeypatch, tmp_path) 
     assert profile_response.json()["telegram"] == "driver_help"
 
 
-def test_fastapi_telegram_mini_app_order_uses_verified_identity(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("hints,expected_status", [(None, 201), ({"telegramUserId": 42, "chatId": "42"}, 201), ({"telegramUserId": 42, "chatId": "91"}, 401)])
+def test_fastapi_telegram_mini_app_order_uses_verified_identity(monkeypatch, tmp_path, hints, expected_status) -> None:
     _use_temp_store(monkeypatch, tmp_path)
     telegram_token = "123456:telegram-token"
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", telegram_token)
@@ -609,6 +610,8 @@ def test_fastapi_telegram_mini_app_order_uses_verified_identity(monkeypatch, tmp
     verified_customer(session_response.json()["customerId"])
     customer_headers = {"Authorization": f"Bearer {session_response.json()['accessToken']}"}
 
+    notified = []
+    monkeypatch.setattr("bot.routers.orders.notify_order_created", lambda chat_id, order: notified.append(chat_id))
     response = client.post(
         "/api/orders",
         headers=customer_headers,
@@ -616,10 +619,16 @@ def test_fastapi_telegram_mini_app_order_uses_verified_identity(monkeypatch, tmp
             "source": "telegram-mini-app",
             "telegramInitData": init_data,
             "service": "tow",
-            }),
+            "notify": True,
+            **(hints or {}),
+        }),
     )
 
-    assert response.status_code == 201
+    assert response.status_code == expected_status
+    if expected_status != 201:
+        assert notified == []
+        return
+    assert notified == ["42"]
     assert response.json()["telegramUserId"] == "42"
     assert response.json()["chatId"] == "42"
     assert response.json()["customerId"] == "tg-42"
@@ -1104,16 +1113,21 @@ def test_fastapi_customer_otp_send_and_confirm(monkeypatch, tmp_path) -> None:
     assert confirm_response.json()["profile"]["verification"]["email"] is True
 
 
-def test_customer_phone_login_send_and_confirm(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("requested_kind,stored_kind,expected_kind", [(None, "provider", "customer"), ("provider", "customer", "provider")])
+def test_customer_phone_login_send_and_confirm(monkeypatch, tmp_path, requested_kind, stored_kind, expected_kind) -> None:
     _use_temp_store(monkeypatch, tmp_path)
     otp_path = tmp_path / "otp_codes.json"
     monkeypatch.setattr("bot.otp_verification._default_otp_store_path", lambda: otp_path)
     monkeypatch.setattr("bot.otp_verification._generate_otp_code", lambda: "445566")
-    monkeypatch.setattr("bot.otp_verification._send_telegram_otp", lambda chat_id, code, **kwargs: 321)
+    sent_bot_kinds = []
+    monkeypatch.setattr(
+        "bot.otp_verification._send_telegram_otp",
+        lambda chat_id, code, *, kind=None: sent_bot_kinds.append(kind) or 321,
+    )
     monkeypatch.setenv("POMICH_OTP_SECRET", "test-otp-secret")
     order_store.update_customer_profile(
         "tg-829741830",
-        {"name": "Vitaliy", "phone": "+380661007434"},
+        {"name": "Vitaliy", "phone": "+380661007434", "telegramBotKind": stored_kind},
     )
 
     client = TestClient(app)
@@ -1121,9 +1135,13 @@ def test_customer_phone_login_send_and_confirm(monkeypatch, tmp_path) -> None:
     assert missing.status_code == 200
     assert missing.json().get("masked") is True
 
-    send_response = client.post("/api/auth/customer/phone/login/send", json={"phone": "+380661007434"})
+    payload = {"phone": "+380661007434"}
+    if requested_kind:
+        payload["telegramBotKind"] = requested_kind
+    send_response = client.post("/api/auth/customer/phone/login/send", json=payload)
     assert send_response.status_code == 200
     assert send_response.json()["channel"] == "telegram"
+    assert sent_bot_kinds == [expected_kind]
 
     confirm_response = client.post(
         "/api/auth/customer/phone/login/confirm",
@@ -1150,7 +1168,7 @@ def test_phone_login_confirm_queues_otp_message_delete(monkeypatch, tmp_path) ->
     )
     monkeypatch.setattr(
         "bot.telegram_bot.delete_message",
-        lambda *args, **kwargs: telegram_calls.append("delete") or {"ok": True},
+        lambda *args, **kwargs: telegram_calls.append(f"delete:{kwargs.get('kind')}") or {"ok": True},
     )
     monkeypatch.setenv("POMICH_OTP_SECRET", "test-otp-secret")
     order_store.update_customer_profile(
@@ -1169,11 +1187,11 @@ def test_phone_login_confirm_queues_otp_message_delete(monkeypatch, tmp_path) ->
         json={"phone": "+380661007434", "code": "445566"},
     )
     assert confirm_response.status_code == 200
-    # Async delete tries preferred bot + fallback (2 calls); confirm itself must not send OTP.
+    # Confirm queues cleanup only with the bot that sent this OTP, and never sends another OTP.
     deadline = time.time() + 1.0
-    while time.time() < deadline and len(telegram_calls) < 2:
+    while time.time() < deadline and not telegram_calls:
         time.sleep(0.01)
-    assert telegram_calls == ["delete", "delete"]
+    assert telegram_calls == ["delete:customer"]
     assert "send" not in telegram_calls
 
 

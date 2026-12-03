@@ -99,7 +99,7 @@ export function OrderRequestSheet({
           </div>
 
           <div className="pomich-order-request-sheet__details">
-            <div><strong>Адреса:</strong> {pin.customerLocation ?? "Поруч із вами"}</div>
+            <div><strong>Адреса:</strong> {pin.customerLocation?.trim() || "Адресу не вказано"}</div>
             {detailRows.length > 0
               ? detailRows.map((row) => <div key={row.label}><strong>{row.label}</strong> {row.value}</div>)
               : pin.vehicleState ? <div><strong>Деталі:</strong> {pin.vehicleState}</div> : null}

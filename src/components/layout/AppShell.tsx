@@ -1,11 +1,11 @@
 import Icon from "../ui/Icon"
-import type { ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 
 import type { Role } from "../../lib/constants"
-import { useTelegramBackButton, useTelegramUx } from "../../hooks/useTelegramUx"
 import { ThemeToggle } from "../ui/ThemeToggle"
 import BrandLogo from "../ui/BrandLogo"
 import BetaNotice from "../ui/BetaNotice"
+import "./AppShellNavigation.css"
 
 interface AppShellProps {
   children: ReactNode
@@ -18,6 +18,65 @@ interface AppShellProps {
   onLogout?: () => void
 }
 
+function CompactAppNavigation({ onOpenCabinet, onSwitchRole }: Pick<AppShellProps, "onOpenCabinet" | "onSwitchRole">) {
+  const id = useId()
+  const wrapper = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !wrapper.current?.contains(event.target)) setOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !wrapper.current?.contains(document.activeElement)) return
+      event.preventDefault()
+      setOpen(false)
+      toggle.current?.focus()
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [open])
+
+  if (!onOpenCabinet && !onSwitchRole) return null
+
+  return (
+    <div ref={wrapper} className="pomich-compact-navigation">
+      <button
+        type="button"
+        ref={toggle}
+        onClick={() => setOpen(value => !value)}
+        className="pomich-app-header-menu-btn pomich-compact-navigation__toggle"
+        aria-label={open ? "Закрити меню" : "Меню"}
+        title={open ? "Закрити меню" : "Меню"}
+        aria-expanded={open}
+        aria-controls={id}
+      >
+        <Icon name={open ? "close" : "menu"} />
+      </button>
+      <nav id={id} aria-label="Навігація застосунку" hidden={!open} className="pomich-compact-navigation__panel">
+        {onOpenCabinet ? (
+          <button type="button" onClick={() => { setOpen(false); onOpenCabinet() }}>
+            <Icon name="user" />
+            Кабінет
+          </button>
+        ) : null}
+        {onSwitchRole ? (
+          <button type="button" onClick={() => { setOpen(false); onSwitchRole() }}>
+            <Icon name="dashboard" />
+            Змінити роль
+          </button>
+        ) : null}
+      </nav>
+    </div>
+  )
+}
+
 export function AppShell({
   children,
   compact,
@@ -28,16 +87,9 @@ export function AppShell({
   onSwitchRole,
   onLogout,
 }: AppShellProps) {
-  const { isTelegram } = useTelegramUx()
-  const showTelegramBack = Boolean(compact && role && isTelegram)
   // Compact chrome: logout only inside cabinet.
   const showLogoutChip = Boolean(onLogout && !compact)
   const sessionLabel = loggedInName?.trim() || ""
-
-  useTelegramBackButton({
-    visible: showTelegramBack,
-    onClick: () => onRoleChange(null),
-  })
 
   if (compact) {
     return (
@@ -45,17 +97,7 @@ export function AppShell({
         {role ? (
           <header className="pomich-tg-header w-full">
             <div className="pomich-app-header-bar">
-              {!showTelegramBack ? (
-                <button
-                  type="button"
-                  onClick={() => onRoleChange(null)}
-                  className="pomich-app-header-menu-btn"
-                  aria-label="Меню"
-                  title="Меню"
-                >
-                  <Icon name="arrow-left" />
-                </button>
-              ) : null}
+              <CompactAppNavigation onOpenCabinet={onOpenCabinet} onSwitchRole={onSwitchRole} />
               {sessionLabel ? (
                 <div className="pomich-app-header-session" title={sessionLabel}>
                   <span className="pomich-app-header-session__name">{sessionLabel}</span>
@@ -75,17 +117,6 @@ export function AppShell({
                     aria-label="Кабінет"
                   >
                     Кабінет
-                  </button>
-                ) : null}
-                {onSwitchRole ? (
-                  <button
-                    type="button"
-                    onClick={onSwitchRole}
-                    className="pomich-app-header-chip pomich-app-header-chip--compact"
-                    title="Змінити роль"
-                    aria-label="Змінити роль"
-                  >
-                    Роль
                   </button>
                 ) : null}
               </div>

@@ -1,0 +1,82 @@
+.leaflet-marker-icon.pomich-map-marker {
+  background: transparent;
+  border: none;
+  overflow: visible;
+}
+
+.pomich-map-marker__disc {
+  box-sizing: border-box;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--map-marker-fill, #142b24);
+  color: var(--map-marker-ink, #fff);
+  box-shadow: 0 0 0 1px #10201f60, 0 3px 8px #10201f45;
+  transition: box-shadow 130ms ease;
+}
+
+.pomich-map-marker__disc > svg {
+  display: block;
+  flex: none;
+}
+
+.pomich-pickup-marker { --map-marker-fill: #126744; }
+.pomich-destination-marker { --map-marker-fill: #1c4d97; }
+.pomich-request-marker { --map-marker-fill: #b62e3b; }
+
+.pomich-partner-marker,
+.pomich-live-provider-marker {
+  --map-marker-fill: #fbcc71;
+  --map-marker-ink: #392606;
+}
+
+.pomich-user-location-marker { --map-marker-fill: #205fc1; }
+
+.pomich-user-location-marker .pomich-map-marker__disc {
+  box-shadow: 0 0 0 3px #2366be46, 0 2px 7px #10201f56;
+}
+
+.pomich-directory-marker .pomich-map-marker__disc {
+  border-color: var(--map-marker-accent, #126744);
+  border-radius: 10px;
+  color: var(--map-marker-accent, #126744);
+  background: #fff;
+  background: color-mix(in srgb, var(--map-marker-accent, #126744) 8%, white);
+}
+
+.pomich-directory-cluster-marker .pomich-map-marker__disc {
+  --map-marker-fill: #123f36;
+  border-radius: 13px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px #12584b70, 0 3px 10px #10201f49;
+}
+
+.pomich-map-marker__count {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.leaflet-marker-icon.pomich-map-marker:focus-visible {
+  outline: none;
+}
+
+.pomich-map-marker:hover .pomich-map-marker__disc,
+.pomich-map-marker:focus-visible .pomich-map-marker__disc {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #153741, 0 4px 10px #10201f56;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pomich-map-marker__disc { transition: none; }
+}
+
+
+@media (forced-colors: active) {
+  .leaflet-marker-icon.pomich-map-marker:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 3px;
+  }
+}

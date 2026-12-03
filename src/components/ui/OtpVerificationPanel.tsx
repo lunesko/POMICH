@@ -111,16 +111,17 @@ export function OtpVerificationPanel({
     return null
   }, [sending, sentChannel, resendCooldown])
 
-  const botHandle = `@${telegramBotUsername.replace(/^@+/, "")}`
+  const botUsername = telegramBotUsername.replace(/^@+/, "")
+  const botHandle = `@${botUsername}`
   const helpText = useMemo(() => {
     if (showPhoneGate) {
       return `Це підтвердження телефону, не нова реєстрація. 1. Введіть номер і натисніть «Зберегти і надіслати код». 2. Введіть 6 цифр з ${botHandle}.`
     }
     if (sentChannel) {
-      return `Код уже в ${botHandle}. Введіть 6 цифр нижче. Після підтвердження цей крок більше не питатимемо.`
+      return `Введіть 6 цифр із ${botHandle}. Після підтвердження цей крок більше не питатимемо.`
     }
     if (isTelegram) {
-      return "Профіль уже є — потрібне лише підтвердження телефону. 1. «Надіслати код» у цей чат. 2. Введіть 6 цифр. Далі вхід без повторної реєстрації."
+      return "Профіль уже є — потрібне лише підтвердження телефону. 1. «Надіслати код» у бот відповідної ролі. 2. Введіть 6 цифр. Далі вхід без повторної реєстрації."
     }
     return `Профіль уже є — це не реєстрація. 1. Відкрийте ${botHandle} і натисніть /start. 2. «Надіслати код» на сайті. 3. Введіть 6 цифр з бота один раз — далі не питатимемо.`
   }, [showPhoneGate, sentChannel, isTelegram, botHandle])
@@ -289,6 +290,13 @@ export function OtpVerificationPanel({
     <div className={`pomich-otp-panel${compact ? " is-compact" : ""}`}>
       <div className="pomich-cabinet-section-title">Підтвердження телефону</div>
       <p className="pomich-cabinet-help-text">{helpText}</p>
+      {(!isTelegram || telegramBotKind === "provider") && sentChannel !== "email" ? (
+        <p className="pomich-cabinet-help-text">
+          Не отримали код? Відкрийте{" "}
+          <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer">{botHandle}</a>
+          , натисніть «Старт» і надішліть код повторно.
+        </p>
+      ) : null}
 
       {showPhoneGate ? (
         <div className="pomich-otp-phone-gate">

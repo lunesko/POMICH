@@ -6,11 +6,6 @@ import type { ReactNode } from "react"
 import { PomichThemeProvider } from "../../context/PomichThemeProvider"
 import AppShell from "./AppShell"
 
-vi.mock("../../hooks/useTelegramUx", () => ({
-  useTelegramUx: () => ({ isTelegram: false }),
-  useTelegramBackButton: () => undefined,
-}))
-
 function renderShell(ui: ReactNode) {
   return render(<PomichThemeProvider>{ui}</PomichThemeProvider>)
 }
@@ -35,8 +30,9 @@ describe("AppShell compact header", () => {
     expect(screen.getByTestId("ride-content")).toBeInTheDocument()
   })
 
-  it("shows the user name on the left and Кабінет next to Роль on the right", async () => {
+  it("opens genuine navigation without leaving the current flow", async () => {
     const user = userEvent.setup()
+    const onRoleChange = vi.fn()
     const onOpenCabinet = vi.fn()
     const onSwitchRole = vi.fn()
 
@@ -45,23 +41,35 @@ describe("AppShell compact header", () => {
         compact
         role="customer"
         loggedInName="Роман"
-        onRoleChange={() => undefined}
+        onRoleChange={onRoleChange}
         onOpenCabinet={onOpenCabinet}
         onSwitchRole={onSwitchRole}
       >
-        <div>content</div>
+        <div>Поточна заявка</div>
       </AppShell>,
     )
 
     expect(screen.getByText("Роман")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /^Роман$/i })).not.toBeInTheDocument()
+    const menu = screen.getByRole("button", { name: "Меню" })
+    expect(menu).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("button", { name: "Змінити роль" })).not.toBeInTheDocument()
+    await user.click(menu)
+    expect(menu).toHaveAttribute("aria-expanded", "true")
+    const navigation = screen.getByRole("navigation", { name: "Навігація застосунку" })
+    expect(navigation).toBeVisible()
+    expect(screen.getByText("Поточна заявка")).toBeInTheDocument()
+    expect(onRoleChange).not.toHaveBeenCalled()
+    expect(onSwitchRole).not.toHaveBeenCalled()
+    await user.keyboard("{Escape}")
+    expect(navigation).not.toBeVisible()
+    expect(menu).toHaveFocus()
 
-    const cabinet = screen.getByRole("button", { name: /^Кабінет$/i })
-    const role = screen.getByRole("button", { name: /Змінити роль|Роль/i })
-    expect(cabinet.compareDocumentPosition(role) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-
-    await user.click(cabinet)
-    expect(onOpenCabinet).toHaveBeenCalledTimes(1)
+    await user.click(menu)
+    await user.click(screen.getByRole("button", { name: "Змінити роль" }))
+    expect(onSwitchRole).toHaveBeenCalledTimes(1)
+    expect(onRoleChange).not.toHaveBeenCalled()
+    expect(menu).toHaveAttribute("aria-expanded", "false")
+    expect(onOpenCabinet).not.toHaveBeenCalled()
   })
 
   it("keeps Кабінет on the right even without a display name", () => {

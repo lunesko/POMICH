@@ -672,11 +672,16 @@ def apply_verified_telegram_identity(payload: dict, verified_telegram: dict | No
 
     canonical_customer_id = f"tg-{telegram_user_id}"
     payload["telegramUserId"] = telegram_user_id
-    payload["chatId"] = str(payload.get("chatId") or telegram_user_id)
+    # Private DM destination must come from the signed Telegram user, never the request body.
+    payload["chatId"] = telegram_user_id
     # Always bind Mini App creates to the Telegram canonical id (not a prior guest id).
     payload["customerId"] = canonical_customer_id
-    if user.get("username") and not payload.get("telegramUsername"):
-        payload["telegramUsername"] = str(user.get("username"))
+    for field, user_key in (("telegramUsername", "username"), ("telegramFirstName", "first_name")):
+        value = str(user.get(user_key) or "").strip()
+        if value:
+            payload[field] = value
+        else:
+            payload.pop(field, None)
     payload["customerIdentity"] = {
         "type": "telegram",
         "telegramUserId": telegram_user_id,

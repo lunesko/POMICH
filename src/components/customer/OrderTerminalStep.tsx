@@ -147,7 +147,7 @@ export function OrderFinalStep({
           <Icon name={copy.icon} size={32} />
         </div>
         <div className="pomich-terminal-card__title">{copy.title}</div>
-        <p className="pomich-terminal-card__message">{copy.message}</p>
+        <p className="pomich-terminal-card__message">{status === "completed" && reviewMode === "partner" ? "Дякуємо за допомогу на дорозі." : copy.message}</p>
 
         {status === "completed" ? (
           <div className="pomich-terminal-summary">

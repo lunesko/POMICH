@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import { fireEvent, render, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, waitFor } from "@testing-library/react"
 
 import { MAP_RECENTER_THRESHOLD_M } from "../../lib/mapGeo"
 
@@ -15,7 +15,8 @@ vi.mock("react-leaflet", () => ({
   TileLayer: () => null,
   Circle: () => <div />,
   Polyline: () => null,
-  Marker: () => null,
+  Marker: ({ position, title }: { position: [number, number]; title?: string }) =>
+    <span data-testid="leaflet-marker" data-title={title} data-lat={position[0]} data-lng={position[1]} />,
   Popup: () => null,
   useMapEvents: () => null,
   useMap: () => ({
@@ -127,6 +128,18 @@ describe("RouteMap recenter behavior", () => {
     expect(flyTo).toHaveBeenCalledTimes(1)
   })
 
+  it("only recenters a country-wide directory after the explicit user-location action", () => {
+    getZoom.mockReturnValueOnce(6)
+    const pickup = { lat: 48.5, lng: 31.5 }
+    const userLocation = { lat: 48.62, lng: 22.28 }
+    const { rerender } = render(<RouteMap pickup={pickup} directoryOnly userLocation={userLocation} />)
+    vi.runAllTimers()
+    expect(flyTo).not.toHaveBeenCalled()
+    rerender(<RouteMap pickup={pickup} directoryOnly userLocation={userLocation} recenterTrigger={1} />)
+    vi.runAllTimers()
+    expect(flyTo).toHaveBeenCalledWith([48.62, 22.28], 14, expect.any(Object))
+  })
+
   it("adjusts follow zoom from ground speed without requiring a large move", () => {
     const pickup = { lat: 48.6208, lng: 22.2879 }
     const { rerender } = render(<RouteMap pickup={pickup} geoSpeedMps={0} />)
@@ -208,7 +221,7 @@ describe("RouteMap recenter behavior", () => {
     })
 
     const onUserLocationChange = vi.fn()
-    const { getByRole } = render(
+    const { getByRole, getAllByTestId } = render(
       <RouteMap pickup={{ lat: 48.6208, lng: 22.2879 }} onUserLocationChange={onUserLocationChange} />,
     )
 
@@ -218,8 +231,38 @@ describe("RouteMap recenter behavior", () => {
     await waitFor(() => {
       expect(getCurrentPosition).toHaveBeenCalled()
       expect(onUserLocationChange).toHaveBeenCalledWith({ lat: 48.63, lng: 22.3 })
+      const location = getAllByTestId("leaflet-marker").find((marker) => marker.dataset.title === "Ваше місцезнаходження")
+      expect(location).toHaveAttribute("data-lat", "48.63")
+      expect(location).toHaveAttribute("data-lng", "22.3")
       expect(flyTo).toHaveBeenCalled()
     })
+  })
+
+  it("does not place a false current-location marker when the browser denies location", () => {
+    const getCurrentPosition = vi.fn((_success: PositionCallback, onError: PositionErrorCallback) => {
+      onError({ code: 1, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError)
+    })
+    vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } })
+    const onUserLocationChange = vi.fn()
+    const { getByRole, getAllByTestId } = render(
+      <RouteMap pickup={{ lat: 48.62, lng: 22.28 }} onUserLocationChange={onUserLocationChange} />,
+    )
+    fireEvent.click(getByRole("button", { name: "Моє місцезнаходження" }))
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1)
+    expect(onUserLocationChange).not.toHaveBeenCalled()
+    expect(getByRole("status")).toHaveTextContent(/Дозвольте доступ до геолокації/)
+    expect(getAllByTestId("leaflet-marker").some((marker) => marker.dataset.title === "Ваше місцезнаходження")).toBe(false)
+  })
+
+  it("labels destination without a redundant map legend", async () => {
+    const { getAllByTestId, queryByRole } = render(
+      <RouteMap pickup={{ lat: 48.62, lng: 22.28 }} destination={{ lat: 48.64, lng: 22.30 }} />,
+    )
+    await act(async () => undefined)
+    const markers = getAllByTestId("leaflet-marker")
+    expect(markers.some((marker) => marker.dataset.title === "Пункт призначення")).toBe(true)
+    expect(queryByRole("group", { name: "Легенда карти" })).toBeNull()
+    expect(queryByRole("button", { name: "Показати легенду карти" })).toBeNull()
   })
 
   it("hides directory markers when showDirectoryProviders is false", () => {
@@ -417,6 +460,16 @@ describe("RouteMap recenter behavior", () => {
 
     fireEvent.click(getByRole("button", { name: /Показати всі/i }))
     expect(getByRole("button", { name: /Сховати все/i })).toBeTruthy()
+  })
+
+  it("keeps directory tools when the redundant address badge is disabled", () => {
+    const { getByRole, queryByText } = render(
+      <RouteMap pickup={{ lat: 48.62, lng: 22.28 }} directoryOnly
+        subtitle="Україна · довідник сервісів" showAddressBadge={false}
+        onDirectoryScopeChange={vi.fn()} />,
+    )
+    expect(queryByText("Україна · довідник сервісів")).toBeNull()
+    expect(getByRole("button", { name: /Допомога поруч/i })).toBeInTheDocument()
   })
 
   it("shows region scope toggles even when directory providers list is empty", () => {

@@ -9,17 +9,35 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test("shared SVG assets render and FAQ shows exactly one expand or collapse icon", async ({ page }) => {
+test("six service illustrations load and FAQ shows exactly one expand or collapse icon", async ({ page }) => {
   await page.goto("/")
   await page.getByRole("button", { name: "Погоджуюсь", exact: true }).click()
 
-  // A nonzero glyph box verifies that the external symbol was actually loaded,
-  // rather than just checking that an empty SVG element exists in the DOM.
-  const battery = page.locator('svg.pomich-service-icon-svg use[href$="#battery"]').first()
-  await expect.poll(() => battery.evaluate((node) => (node as SVGGraphicsElement).getBBox().width)).toBeGreaterThan(0)
-  const paths = await page.locator("svg.pomich-service-icon-svg use").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href") ?? ""))
-  expect(paths.length).toBeGreaterThanOrEqual(6)
-  expect(paths.every((href) => !href.startsWith("data:"))).toBe(true)
+  const artwork = page.locator(".landing-service-tile .pomich-service-artwork")
+  await expect(artwork).toHaveCount(6)
+  const crops = await artwork.evaluateAll((nodes) => nodes.map((node) => {
+    const { backgroundImage, backgroundPosition, backgroundSize } = getComputedStyle(node)
+    return { backgroundImage, backgroundPosition, backgroundSize, width: node.getBoundingClientRect().width }
+  }))
+  expect(crops.map(({ backgroundPosition }) => backgroundPosition)).toEqual([
+    "0% 0%", "50% 0%", "100% 0%", "0% 100%", "50% 100%", "100% 100%",
+  ])
+  expect(crops.every(({ backgroundImage, backgroundSize, width }) =>
+    backgroundImage.includes("/pomich-service-objects.webp") && backgroundSize === "300% 200%" && width >= 72
+  )).toBe(true)
+  expect(await page.evaluate(async () => {
+    const sprite = new Image()
+    sprite.src = "/pomich-service-objects.webp"
+    await sprite.decode()
+    return sprite.naturalWidth / sprite.naturalHeight
+  })).toBe(3 / 2)
+
+  const tile = page.locator(".landing-service-tile").first()
+  await tile.focus()
+  await page.keyboard.press("Shift+Tab")
+  await page.keyboard.press("Tab")
+  await expect(tile).toBeFocused()
+  await expect(tile).toHaveCSS("outline-style", "solid")
 
   const question = page.locator(".landing-faq__item").first()
   const summary = question.locator("summary")
