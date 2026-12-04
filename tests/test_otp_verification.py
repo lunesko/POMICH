@@ -166,14 +166,13 @@ def test_send_cooldown_blocks_cross_customer_same_phone(otp_env) -> None:
         send_reason="auth/customer/verify/send",
     )
 
-    second = otp_verification.send_customer_verification_code(
-        "tg-777888",
-        "telegram",
-        customer_store_path=customer_path,
-        send_reason="auth/customer/phone/login/send",
-    )
-    assert second.get("alreadySent") is True
-    assert second.get("sent") is True
+    with pytest.raises(otp_verification.OtpVerificationError) as error:
+        otp_verification.send_customer_verification_code(
+            "tg-777888", "telegram", customer_store_path=customer_path,
+            send_reason="auth/customer/phone/login/send",
+        )
+    assert error.value.code == "rate_limit_exceeded"
+    assert error.value.retry_after_seconds
 
 
 def test_resend_after_cooldown_deletes_previous_telegram_message(otp_env, monkeypatch) -> None:
@@ -216,7 +215,7 @@ def test_telegram_otp_message_uses_html_code_tag(monkeypatch) -> None:
     assert len(sent_messages) == 1
     assert sent_messages[0]["chat_id"] == "12345"
     assert sent_messages[0]["text"] == (
-        "Ваш код підтвердження POMICH: <code>378741</code>\n\nДійсний 10 хв."
+        "Ваш код підтвердження POMICH: <code>378741</code>\n\nДійсний 10 хв. Нікому не повідомляйте цей код: POMICH ніколи не просить його по телефону чи в чаті."
     )
     assert sent_messages[0]["parse_mode"] == "HTML"
     assert sent_messages[0]["timeout"] == otp_verification.OTP_TELEGRAM_TIMEOUT_SECONDS
@@ -289,7 +288,7 @@ def test_email_channel_sets_email_flag(otp_env) -> None:
         customer_store_path=customer_path,
     )
     assert profile["verification"]["email"] is True
-    assert get_customer_profile("guest-1", customer_path)["verificationStatus"] == "verified"
+    assert get_customer_profile("guest-1", customer_path)["verificationStatus"] == "unverified"
 
 
 def test_telegram_otp_resolves_chat_id_by_phone(otp_env) -> None:
@@ -342,7 +341,7 @@ def test_telegram_otp_requires_bot_link_when_phone_unknown(otp_env) -> None:
     assert exc.value.code == "telegram_not_linked"
 
 
-def test_otp_verification_auto_verifies_linked_provider(otp_env, tmp_path, monkeypatch) -> None:
+def test_email_otp_does_not_verify_linked_provider(otp_env, tmp_path, monkeypatch) -> None:
     customer_path, otp_path = otp_env
     provider_path = tmp_path / "providers.json"
     monkeypatch.setattr("bot.order_store._default_provider_store_path", lambda: provider_path)
@@ -379,8 +378,8 @@ def test_otp_verification_auto_verifies_linked_provider(otp_env, tmp_path, monke
     )
 
     provider = get_provider_profile("provider-guest-partner-1", provider_path)
-    assert provider["verificationStatus"] == "verified"
-    assert provider["verification"]["phone"] is True
+    assert provider["verificationStatus"] == "unverified"
+    assert provider["verification"].get("phone") is not True
 
 
 def test_telegram_otp_resolves_chat_id_via_provider_phone(otp_env, tmp_path, monkeypatch) -> None:
@@ -422,7 +421,7 @@ def test_telegram_otp_resolves_chat_id_via_provider_phone(otp_env, tmp_path, mon
     assert sent["channel"] == "telegram"
 
 
-def test_guest_inherits_verification_from_verified_provider_phone(otp_env, tmp_path, monkeypatch) -> None:
+def test_guest_does_not_inherit_verification_from_verified_provider_phone(otp_env, tmp_path, monkeypatch) -> None:
     customer_path, _ = otp_env
     provider_path = tmp_path / "providers.json"
     monkeypatch.setattr("bot.order_store._default_provider_store_path", lambda: provider_path)
@@ -449,9 +448,9 @@ def test_guest_inherits_verification_from_verified_provider_phone(otp_env, tmp_p
     verify_provider_phone_otp("provider-tg-6863802123", store_path=provider_path)
 
     loaded = get_customer_profile("guest-arsen-2", customer_path)
-    assert loaded["verificationStatus"] == "verified"
-    assert loaded["verification"]["phone"] is True
-    assert loaded.get("linkedProviderId") == "provider-tg-6863802123"
+    # Security: typing a partner's phone must not inherit its verification or partner link.
+    assert loaded["verificationStatus"] != "verified"
+    assert loaded.get("linkedProviderId") != "provider-tg-6863802123"
 
 
 def test_otp_prefers_provider_bot_for_partner_mini_app(otp_env, monkeypatch) -> None:
@@ -513,7 +512,7 @@ def test_verified_profile_does_not_send_another_telegram_otp(otp_env, monkeypatc
     assert result.get("profile", {}).get("verificationStatus") == "verified"
 
 
-def test_guest_otp_does_not_duplicate_telegram_when_tg_row_already_sent(otp_env, monkeypatch) -> None:
+def test_guest_otp_gets_own_code_after_other_accounts_cooldown(otp_env, monkeypatch) -> None:
     customer_path, _ = otp_env
     monkeypatch.setattr(otp_verification, "OTP_SEND_COOLDOWN_SECONDS", 0)
     sent: list[str] = []
@@ -545,15 +544,16 @@ def test_guest_otp_does_not_duplicate_telegram_when_tg_row_already_sent(otp_env,
     first = otp_verification.send_customer_verification_code(
         "tg-829741830", "telegram", customer_store_path=customer_path
     )
-    second = otp_verification.send_customer_verification_code(
-        "guest-dup-vitaliy", "telegram", customer_store_path=customer_path
-    )
     assert first.get("sent") is True
-    assert second.get("alreadySent") is True
-    assert len(sent) == 1
+    second = otp_verification.send_customer_verification_code(
+        "guest-dup-vitaliy", "telegram", customer_store_path=customer_path,
+    )
+    assert second.get("sent") is True
+    assert not second.get("alreadySent")
+    assert len(sent) == 2
 
 
-def test_guest_can_confirm_live_otp_stored_under_telegram_customer(otp_env, monkeypatch) -> None:
+def test_guest_cannot_confirm_live_otp_stored_under_telegram_customer(otp_env, monkeypatch) -> None:
     customer_path, _ = otp_env
     monkeypatch.setattr(otp_verification, "_generate_otp_code", lambda: "654321")
     from bot.order_store import save_customer_profiles
@@ -579,17 +579,12 @@ def test_guest_can_confirm_live_otp_stored_under_telegram_customer(otp_env, monk
     otp_verification.send_customer_verification_code(
         "tg-829741830", "telegram", customer_store_path=customer_path
     )
-    profile = otp_verification.confirm_customer_verification_code(
-        "guest-dup-vitaliy",
-        "654321",
-        customer_store_path=customer_path,
-    )
-    assert profile["id"] == "guest-dup-vitaliy"
-    assert profile["verificationStatus"] == "verified"
-    assert profile["verification"]["phone"] is True
-    telegram_profile = get_customer_profile("tg-829741830", customer_path)
-    assert telegram_profile["verificationStatus"] == "verified"
-    assert telegram_profile["verification"]["phone"] is True
+    with pytest.raises(otp_verification.OtpVerificationError) as error:
+        otp_verification.confirm_customer_verification_code(
+            "guest-dup-vitaliy", "654321", customer_store_path=customer_path,
+        )
+    assert error.value.code == "code_not_found"
+    assert get_customer_profile("tg-829741830", customer_path)["verificationStatus"] == "unverified"
 
 
 def test_telegram_chat_target_is_not_treated_as_phone() -> None:
@@ -783,3 +778,42 @@ def test_old_delivery_failure_does_not_invalidate_newer_otp(otp_env, monkeypatch
     monkeypatch.setattr(otp_verification, '_deliver_telegram_otp', fail)
     otp_verification._deliver_telegram_otp_and_record(customer_id, '42', '123456', store_path=path)
     assert otp_verification._load_otp_store(path)[customer_id]['codeHash'] == next_hash
+
+
+def test_email_otp_does_not_prove_phone_or_verify_linked_provider(otp_env, monkeypatch):
+    customer_path, _ = otp_env
+    update_customer_profile("tg-email-proof", {"name": "Email", "phone": "+380671234580", "email": "proof@example.com"}, customer_path)
+    called = []
+    monkeypatch.setattr(otp_verification, "_verify_linked_provider_after_otp", lambda *args: called.append(args))
+    monkeypatch.setattr(otp_verification, "_generate_otp_code", lambda: "123456")
+    otp_verification.send_customer_verification_code("tg-email-proof", "email", customer_store_path=customer_path)
+    profile = otp_verification.confirm_customer_verification_code("tg-email-proof", "123456", customer_store_path=customer_path)
+    assert profile["verification"]["email"] is True
+    assert profile["verification"].get("phone") is not True
+    assert profile["verificationStatus"] != "verified"
+    assert called == []
+
+
+def test_otp_cannot_be_confirmed_by_another_customer_with_same_phone(otp_env, monkeypatch):
+    customer_path, _ = otp_env
+    monkeypatch.setattr(otp_verification, "_generate_otp_code", lambda: "123456")
+    from bot.order_store import load_customer_profiles, save_customer_profiles
+    update_customer_profile("tg-proof-owner", {"name": "Proof", "phone": "+380671234581"}, customer_path)
+    update_customer_profile("guest-proof-other", {"name": "Proof"}, customer_path)
+    profiles = load_customer_profiles(customer_path)
+    for profile in profiles:
+        profile["phone"] = "+380671234581"
+    save_customer_profiles(profiles, customer_path)
+    otp_verification.send_customer_verification_code("tg-proof-owner", "telegram", customer_store_path=customer_path)
+    with pytest.raises(otp_verification.OtpVerificationError):
+        otp_verification.confirm_customer_verification_code("guest-proof-other", "123456", customer_store_path=customer_path)
+
+
+def test_otp_rejects_phone_changed_after_send(otp_env, monkeypatch):
+    customer_path, _ = otp_env
+    monkeypatch.setattr(otp_verification, "_generate_otp_code", lambda: "123456")
+    update_customer_profile("tg-proof-change", {"name": "Proof", "phone": "+380671234582"}, customer_path)
+    otp_verification.send_customer_verification_code("tg-proof-change", "telegram", customer_store_path=customer_path)
+    update_customer_profile("tg-proof-change", {"phone": "+380671234583"}, customer_path)
+    with pytest.raises(otp_verification.OtpVerificationError):
+        otp_verification.confirm_customer_verification_code("tg-proof-change", "123456", customer_store_path=customer_path)

@@ -31,6 +31,7 @@ import { PrimaryButton } from "../ui/PrimaryButton"
 import { VerificationPill } from "../ui/VerificationPill"
 import OrderHistoryDetailSheet from "./OrderHistoryDetailSheet"
 import PersonalDataControls from "./PersonalDataControls"
+import { orderNumberLabel } from "../../lib/orderNumber"
 
 interface ClientCabinetProps {
   profile: CustomerProfile
@@ -497,7 +498,7 @@ export default function ClientCabinet({
                       >
                         <div className="pomich-cabinet-order-item__body">
                           <div className="pomich-cabinet-order-title">
-                            {getServiceLabel(order.service)} · #{order.id || "—"}
+                            {getServiceLabel(order.service)} · {orderNumberLabel(order.id)}
                           </div>
                           <div className="pomich-cabinet-order-status">{formatCabinetOrderStatus(order.status)}</div>
                           {typeof order.partnerProposedPrice === "number" ? (

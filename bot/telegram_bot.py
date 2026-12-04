@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from bot.order_store import (
     get_customer_profile,
+    record_telegram_contact_phone,
     get_order,
     get_provider_offers,
     get_provider_profile,
@@ -642,6 +643,49 @@ def _handle_callback(
     return {"handled": True, "type": "callback-ignored", "botKind": bot_kind}
 
 
+CONTACT_REQUEST_TEXT = (
+    "Щоб підтвердити номер для POMICH, натисніть кнопку «Поділитися номером» нижче. "
+    "Telegram передасть номер, прив’язаний до вашого акаунта."
+)
+
+
+def _contact_request_keyboard() -> dict[str, Any]:
+    return {
+        "keyboard": [[{"text": "Поділитися номером", "request_contact": True}]],
+        "resize_keyboard": True,
+        "one_time_keyboard": True,
+    }
+
+
+def _handle_shared_contact(
+    bot: TelegramBotClient,
+    chat_id: Any,
+    contact: dict[str, Any],
+    tg_user_id: str,
+    kind: TelegramBotKind,
+) -> dict[str, Any]:
+    """Accept only the sender's own contact: Telegram sets contact.user_id for it."""
+    contact_user_id = str(contact.get("user_id") or "").strip()
+    if not tg_user_id or contact_user_id != tg_user_id:
+        bot.send_message(
+            chat_id,
+            "Потрібен ваш власний номер. Натисніть кнопку «Поділитися номером», а не пересилайте чужий контакт.",
+            reply_markup=_contact_request_keyboard(),
+        )
+        return {"handled": True, "type": "contact_rejected", "botKind": kind}
+    try:
+        record_telegram_contact_phone(tg_user_id, str(contact.get("phone_number") or ""))
+    except ValueError:
+        bot.send_message(chat_id, "Не вдалося прочитати номер. Спробуйте ще раз.", reply_markup=_contact_request_keyboard())
+        return {"handled": True, "type": "contact_invalid", "botKind": kind}
+    bot.send_message(
+        chat_id,
+        "Номер прив’язано. Поверніться в POMICH і натисніть «Надіслати код у Telegram».",
+        reply_markup={"remove_keyboard": True},
+    )
+    return {"handled": True, "type": "contact_saved", "botKind": kind}
+
+
 def handle_update(
     update: dict[str, Any],
     client: TelegramBotClient | None = None,
@@ -672,6 +716,17 @@ def handle_update(
             upsert_telegram_customer_profile(user, bot_kind=kind)
         except Exception:
             pass
+
+    contact = message.get("contact") if isinstance(message.get("contact"), dict) else None
+    if contact is not None:
+        if any(message.get(key) for key in ("forward_origin", "forward_from", "forward_from_chat", "forward_sender_name", "forward_date")) or str(chat_id) != tg_user_id:
+            bot.send_message(chat_id, CONTACT_REQUEST_TEXT, reply_markup=_contact_request_keyboard())
+            return {"handled": True, "type": "contact_rejected", "botKind": kind}
+        return _handle_shared_contact(bot, chat_id, contact, tg_user_id, kind)
+
+    if text.split("@", 1)[0] == "/phone":
+        bot.send_message(chat_id, CONTACT_REQUEST_TEXT, reply_markup=_contact_request_keyboard())
+        return {"handled": True, "type": "contact_request", "botKind": kind}
 
     if not text.startswith("/"):
         if kind == "provider":

@@ -404,10 +404,11 @@ def test_dispatch_wave2_adds_next_providers_after_wait(tmp_path):
     assert {offer["providerId"] for offer in offers} == {"p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"}
 
 
-def test_provider_offer_payload_includes_customer_coordinates(tmp_path):
+def test_provider_offer_payload_has_only_approximate_coordinates(tmp_path, monkeypatch):
     order_path = tmp_path / "orders.json"
     provider_path = tmp_path / "providers.json"
     offer_path = tmp_path / "offers.json"
+    monkeypatch.setattr("bot.order_store._default_provider_store_path", lambda: provider_path)
     pickup = {"lat": 48.6208, "lng": 22.2879}
 
     save_providers([_provider("p1", 48.6218, 22.2879)], provider_path)
@@ -425,10 +426,14 @@ def test_provider_offer_payload_includes_customer_coordinates(tmp_path):
     offers = get_provider_offers("p1", order_path, offer_path)
 
     assert len(offers) == 1
-    assert offers[0]["customerCoordinates"] == pickup
-    assert offers[0]["approximateLocation"] == "вул. Швабська, Ужгород"
+    # Privacy: before assignment the partner sees an area, not the exact point or address.
+    assert offers[0]["customerCoordinates"] == {"lat": 48.62, "lng": 22.29}
+    assert offers[0]["customerCoordinates"] != pickup
+    assert offers[0]["approximateLocation"] == "Ужгород"
+    assert offers[0]["locationPrecision"] == "approximate"
     assert offers[0]["vehicleState"] == "Не заводиться"
-    assert offers[0]["distanceKm"] > 0
+    assert offers[0]["distanceKm"] >= 0
+    assert offers[0]["distanceKm"] * 2 == int(offers[0]["distanceKm"] * 2)
     assert offers[0]["etaMinutes"] >= 2
 
 
@@ -1360,7 +1365,7 @@ def test_ensure_linked_provider_profile_creates_registered_row_for_verified_cust
     assert status["linkedProviderId"] == "provider-tg-829741830"
 
 
-def test_guest_inherits_verification_from_tg_profile_by_phone(tmp_path, monkeypatch):
+def test_guest_does_not_inherit_verification_from_tg_profile_by_phone(tmp_path, monkeypatch):
     from bot import otp_verification
     from bot.order_store import get_customer_profile
 
@@ -1388,8 +1393,9 @@ def test_guest_inherits_verification_from_tg_profile_by_phone(tmp_path, monkeypa
     otp_verification.confirm_customer_verification_code("tg-829741830", "654321", customer_store_path=store_path)
 
     loaded = get_customer_profile("guest-browser-1", store_path=store_path)
-    assert loaded["verificationStatus"] == "verified"
-    assert loaded["verification"]["phone"] is True
+    # Security: a phone typed into another row is not proof of owning it. The guest
+    # confirms the number itself or logs in to the verified account by phone OTP.
+    assert loaded["verificationStatus"] != "verified"
 
 
 def test_default_customer_profile_has_empty_city(tmp_path):
@@ -1600,7 +1606,7 @@ def test_save_order_truncates_long_customer_comment(tmp_path):
     assert len(order["customerComment"]) == 500
 
 
-def test_provider_offer_includes_customer_comment(tmp_path):
+def test_provider_offer_hides_customer_comment_until_assignment(tmp_path):
     order_path = tmp_path / "orders.json"
     offer_path = tmp_path / "offers.json"
     provider_path = tmp_path / "providers.json"
@@ -1619,7 +1625,8 @@ def test_provider_offer_includes_customer_comment(tmp_path):
     offers = get_provider_offers("p1", order_path, offer_path)
 
     assert len(offers) == 1
-    assert offers[0]["customerComment"] == "Паркінг -1, біля ліфта"
+    # The comment may describe the exact spot: only the assigned partner reads it.
+    assert "customerComment" not in offers[0]
 
 
 def test_list_orders_for_customer_matches_id_and_telegram_chat(tmp_path, monkeypatch):
@@ -1636,8 +1643,13 @@ def test_list_orders_for_customer_matches_id_and_telegram_chat(tmp_path, monkeyp
         {"name": "Віталій", "phone": "+380661007434", "city": "Ужгород"},
         store_path=customer_path,
     )
-    # Legacy guest row with same phone (pre-uniqueness era / imported data).
+    # Phone-linked history is shown only after the caller proved the number (OTP).
     profiles = order_store.load_customer_profiles(customer_path)
+    for item in profiles:
+        if item.get("id") == "tg-829741830":
+            item["verificationStatus"] = "verified"
+            item["verification"] = {"phone": True}
+    # Legacy guest row with same phone (pre-uniqueness era / imported data).
     profiles.append(
         {
             "id": "guest-old",
@@ -1938,6 +1950,13 @@ def test_history_aliases_use_linked_provider_phone_when_profile_phoneless(tmp_pa
         },
         store_path=provider_path,
     )
+    # The caller proved its number by OTP; only then phone-linked rows join its history.
+    proven = order_store.load_customer_profiles(customer_path)
+    for item in proven:
+        if item.get("id") == customer_id:
+            item["verificationStatus"] = "verified"
+            item["verification"] = {"phone": True}
+    order_store.save_customer_profiles(proven, customer_path)
     # Guest row keeps the same phone (legacy duplicate); tg row has no phone persisted.
     profiles = order_store.load_customer_profiles(customer_path)
     profiles.append(

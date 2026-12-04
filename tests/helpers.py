@@ -37,3 +37,14 @@ def valid_tow_order(**overrides) -> dict:
         "serviceDetails": {"version": 1, "service": "tow", "answers": {"incident": "breakdown", "mobility": "rolls"}},
         **overrides,
     }
+
+
+def eligible_provider(provider_id: str, **overrides) -> dict:
+    """A registered partner with a verified phone that may see live order pins."""
+    profile = order_store.update_provider_profile(provider_id, {
+        "name": f"Partner {provider_id}", "phone": "+380935550101", "vehicle": "VW Crafter",
+        "plate": "AA1234BB", "specialties": ["tow"], "city": "Ужгород", "serviceRadiusKm": 20,
+        "registeredAt": "2026-12-01T00:00:00Z", **overrides,
+    })
+    order_store.verify_provider_phone_otp(provider_id)
+    return profile

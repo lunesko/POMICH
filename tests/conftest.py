@@ -22,3 +22,13 @@ def temp_store(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def isolated_auth_registry(monkeypatch, tmp_path):
     monkeypatch.setenv("POMICH_AUTH_DB_PATH", str(tmp_path / "auth.sqlite3"))
+
+
+@pytest.fixture(autouse=True)
+def _reset_local_rate_limits():
+    """Per-process fixed-window counters (OTP per phone/day) must not leak between tests."""
+    from bot import rate_limits
+
+    rate_limits._LOCAL.clear()
+    yield
+    rate_limits._LOCAL.clear()

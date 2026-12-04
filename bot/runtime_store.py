@@ -2131,3 +2131,25 @@ def _save_sessions(connection, session_payloads: dict[str, dict[str, Any]]) -> N
                 payload=session,
             )
         )
+
+
+def sql_purge_stale_guest_customers(threshold) -> dict[str, Any]:
+    """Delete only locked, still-idle guest rows; never replace a customer snapshot."""
+    from bot.order_store import _decrypt_customer_record, _profile_is_older_than, is_real_customer_profile
+    from sqlalchemy import func
+    removed = []
+    with _locked_transaction() as connection:
+        candidates = connection.execute(_for_update(
+            select(customers.c.id, customers.c.payload).where((customers.c.id.like("guest-%")) | (customers.c.id == "customer-web")),
+            connection.engine,
+        )).all()
+        for customer_id, raw in candidates:
+            profile = _decrypt_customer_record(_json_safe_copy(raw))
+            if is_real_customer_profile(profile) or not _profile_is_older_than(profile, threshold):
+                continue
+            has_orders = select(orders.c.id).where(orders.c.customer_id == customer_id).exists()
+            result = connection.execute(delete(customers).where(customers.c.id == customer_id, ~has_orders))
+            if result.rowcount:
+                removed.append(customer_id)
+        remaining = connection.execute(select(func.count()).select_from(customers)).scalar_one()
+    return {"deleted": len(removed), "customerIds": removed, "remaining": remaining}

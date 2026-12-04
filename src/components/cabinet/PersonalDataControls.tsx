@@ -34,12 +34,12 @@ export default function PersonalDataControls({ customerId, token, onDeleted }: {
     }
   }
   return <section className="pomich-cabinet-card" aria-label="Мої персональні дані">
-    <h2>Мої дані</h2>
-    <p>Завершені та скасовані заявки зберігаються 180 днів. Активні заявки автоматично не видаляються.</p>
+    <h2 className="pomich-cabinet-section-title">Мої дані</h2>
+    <p className="pomich-cabinet-note">Завершені та скасовані заявки зберігаються 180 днів. Активні заявки автоматично не видаляються.</p>
     <div className="flex flex-wrap gap-3 mt-3">
       <button type="button" className="pomich-cabinet-chip-btn" disabled={busy || !token} onClick={() => void run(false)}>Завантажити мої дані</button>
-      <button type="button" className="pomich-cabinet-chip-btn" disabled={busy || !token} onClick={() => void run(true)}>Видалити мої дані</button>
+      <button type="button" className="pomich-cabinet-chip-btn is-danger" disabled={busy || !token} onClick={() => void run(true)}>Видалити мої дані</button>
     </div>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert" className="pomich-cabinet-note" style={{ color: "var(--pomich-error-text)" }}>{error}</p>}
   </section>
 }
