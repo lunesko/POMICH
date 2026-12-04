@@ -1444,6 +1444,47 @@ def upsert_telegram_customer_profile(
         return dict(updated)
 
 
+def record_telegram_contact_phone(
+    telegram_user_id: str,
+    phone: str,
+    store_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Store the phone Telegram itself attached to this account (shared contact).
+
+    Only Telegram's own contact payload proves that a number belongs to a Telegram user;
+    a phone typed into a profile does not. Callers must check contact.user_id == from.id.
+    """
+    user_id = str(telegram_user_id or "").strip()
+    digits = _normalize_ukraine_phone_digits(str(phone or ""))
+    if not user_id or not digits:
+        raise ValueError("telegram contact invalid")
+    customer_id = f"tg-{user_id}"
+    with STORE_LOCK:
+        path = store_path or _default_customer_store_path()
+        profiles = load_customer_profiles(path)
+        now = _now_iso()
+        updated: Optional[Dict[str, Any]] = None
+        for index, profile in enumerate(profiles):
+            if str(profile.get("id")) != customer_id:
+                continue
+            updated = _normalize_customer_profile(profile)
+            profiles[index] = updated
+            break
+        if updated is None:
+            updated = _default_customer_profile(customer_id, now)
+            profiles.append(updated)
+        updated["telegramContactPhone"] = f"+{digits}"
+        updated["telegramContactVerifiedAt"] = now
+        updated["updatedAt"] = now
+        save_customer_profiles(profiles, path)
+        return dict(updated)
+
+
+def telegram_contact_phone_digits(telegram_user_id: str, store_path: Optional[Path] = None) -> str:
+    profile = get_customer_profile(f"tg-{str(telegram_user_id or '').strip()}", store_path) or {}
+    return _normalize_ukraine_phone_digits(str(profile.get("telegramContactPhone") or ""))
+
+
 def _customer_display_name(profile: Dict[str, Any]) -> str:
     name = str(profile.get("name") or "").strip()
     if is_encrypted_value(name):

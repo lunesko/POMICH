@@ -46,8 +46,8 @@ def _run_in_background(fn) -> None:
     thread = threading.Thread(target=fn, daemon=True)
     thread.start()
 
-UK_OTP_EMAIL_MESSAGE = "Ваш код підтвердження POMICH: {code}. Дійсний 10 хв."
-UK_OTP_TELEGRAM_MESSAGE = "Ваш код підтвердження POMICH: <code>{code}</code>\n\nДійсний 10 хв."
+UK_OTP_EMAIL_MESSAGE = "Ваш код підтвердження POMICH: {code}. Дійсний 10 хв. Нікому не повідомляйте цей код."
+UK_OTP_TELEGRAM_MESSAGE = "Ваш код підтвердження POMICH: <code>{code}</code>\n\nДійсний 10 хв. Нікому не повідомляйте цей код: POMICH ніколи не просить його по телефону чи в чаті."
 UK_EMAIL_SUBJECT = "Код підтвердження POMICH"
 
 
@@ -274,6 +274,34 @@ def _telegram_chat_id_for_customer(
     if lookup_phone:
         return find_telegram_user_id_by_phone(lookup_phone, customer_store_path)
     return None
+
+
+def _enforce_daily_phone_limit(phone: Optional[str]) -> None:
+    """Cap codes per phone per day across accounts (unsolicited OTP / social engineering)."""
+    digits = _normalize_ukraine_phone_digits(str(phone or ""))
+    if not digits:
+        return
+    try:
+        limit = max(1, int(os.getenv("POMICH_OTP_MAX_SENDS_PER_PHONE_PER_DAY", "10")))
+    except ValueError:
+        limit = 10
+    from bot.rate_limits import _take
+
+    day = int(time.time()) // 86400
+    key = hashlib.sha256(f"otp-phone:{digits}:{day}".encode()).hexdigest()
+    if _take(key, (day + 1) * 86400) > limit:
+        raise OtpVerificationError("rate_limit_exceeded", "too many codes for this phone today")
+
+
+def telegram_contact_required() -> bool:
+    """Telegram OTP only for numbers the bot received as the user's own contact.
+
+    On by default in production; POMICH_OTP_REQUIRE_TELEGRAM_CONTACT=0 disables it.
+    """
+    raw = (os.getenv("POMICH_OTP_REQUIRE_TELEGRAM_CONTACT") or "").strip().lower()
+    if raw:
+        return raw in {"1", "true", "yes", "on"}
+    return _is_production_runtime()
 
 
 def _smtp_configured() -> bool:
@@ -710,6 +738,7 @@ def send_customer_verification_code(
                 )
                 return _already_sent_response(record, now, remaining)
 
+        _enforce_daily_phone_limit(profile_phone)
         code = _generate_otp_code()
         code_hash = _hash_otp_code(customer_id, normalized_channel, code)
 
@@ -725,6 +754,17 @@ def send_customer_verification_code(
                     "telegram_not_linked",
                     "telegram user id not linked; start @pomich_ua_bot or @pomich_help_bot with the same phone",
                 )
+            if telegram_contact_required():
+                from bot.order_store import telegram_contact_phone_digits
+
+                expected_digits = _normalize_ukraine_phone_digits(str(profile_phone or ""))
+                contact_digits = telegram_contact_phone_digits(telegram_chat_id, customer_store_path)
+                if not expected_digits or contact_digits != expected_digits:
+                    # The code would prove control of a Telegram chat, not of this number.
+                    raise OtpVerificationError(
+                        "telegram_contact_required",
+                        "share this phone with the bot via «Поділитися номером» first",
+                    )
             live = _find_live_otp_for_destination(
                 store,
                 now,

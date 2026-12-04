@@ -216,7 +216,7 @@ def test_telegram_otp_message_uses_html_code_tag(monkeypatch) -> None:
     assert len(sent_messages) == 1
     assert sent_messages[0]["chat_id"] == "12345"
     assert sent_messages[0]["text"] == (
-        "Ваш код підтвердження POMICH: <code>378741</code>\n\nДійсний 10 хв."
+        "Ваш код підтвердження POMICH: <code>378741</code>\n\nДійсний 10 хв. Нікому не повідомляйте цей код: POMICH ніколи не просить його по телефону чи в чаті."
     )
     assert sent_messages[0]["parse_mode"] == "HTML"
     assert sent_messages[0]["timeout"] == otp_verification.OTP_TELEGRAM_TIMEOUT_SECONDS
