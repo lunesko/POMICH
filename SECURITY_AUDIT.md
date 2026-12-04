@@ -1,3 +1,32 @@
+# Security release — bug bounty 2026-12
+
+Status of the eight bug bounty findings. Exploitation details stay in the private report;
+regression tests in `tests/test_security_*.py` describe the guarded behaviour.
+
+| ID | Finding | Status | Change | Tests |
+|----|---------|--------|--------|-------|
+| SEC-001 | Order history/order access via unverified phone alias | Fixed | Phone-linked history only for a caller who proved the number; no verification or partner-link inheritance by phone; partner profile API rejects another client's registered phone | `test_security_phone_alias.py` |
+| SEC-002 | Live customer locations visible to any new partner session | Fixed | Pins only for complete partners allowed to take orders, radius capped (service radius + 5 km, max 100 km); pins and offers carry a ~1 km area, locality and distance; exact point, address and comment only after assignment | `test_security_phone_alias.py`, `test_security_partner_access.py` |
+| SEC-003 | Telegram OTP proved a typed number, not ownership | Fixed | Bot `/phone` with `request_contact`; only the sender's own contact is stored; Telegram OTP requires that contact number (`POMICH_OTP_REQUIRE_TELEGRAM_CONTACT`, on in production) | `test_security_telegram_contact.py` |
+| SEC-004 | Ops login token also signed all partner/admin sessions | Fixed | `POMICH_ADMIN_SESSION_SECRET` / `POMICH_PROVIDER_SESSION_SECRET` sign sessions; tokens only authenticate bootstrap; production rejects equal values | `test_security_session_keys.py` |
+| SEC-005 | Telegram chat session without signed user | Fixed | Signed user of that chat required; production refuses when bots are not configured | `test_security_telegram_session.py` |
+| SEC-006 | Unsolicited OTP codes | Fixed | Daily cap per phone (`POMICH_OTP_MAX_SENDS_PER_PHONE_PER_DAY`, default 10); "never share the code" warning | `test_security_telegram_contact.py` |
+| SEC-007 | Unbounded guest profiles | Fixed | Hourly retention purges idle guests (`POMICH_GUEST_RETENTION_DAYS`, default 7); fixed a datetime bug that made the purge fail | `test_security_partner_access.py` |
+| SEC-008 | Legacy password hashes / plaintext passwords in env | Partly fixed | Deploy templates write Argon2id only; `scripts/ops/hash_account_passwords.py` migrates plaintext; legacy `sha256:` accounts need a new password, then remove the sha256 branch | `test_security_password_migration.py` |
+
+Also: partner admin approval gate (`POMICH_REQUIRE_PARTNER_APPROVAL`), support endpoints authenticate before the order lookup.
+
+## Release runbook
+
+1. Back up PostgreSQL first (`docs/BACKUP_RECOVERY.md`) and confirm a restorable snapshot.
+2. Add `POMICH_ADMIN_SESSION_SECRET` and `POMICH_PROVIDER_SESSION_SECRET` (new random values, different from the tokens). All partner/admin sessions are signed anew: users log in again.
+3. Run `python3 scripts/ops/hash_account_passwords.py /opt/pomich/.env.production`, then with `--apply`; give sha256 accounts new passwords.
+4. Deploy. Telegram OTP now needs the user's shared contact: announce "/phone → Поділитися номером" to pilot users.
+5. In the admin panel approve existing partners, then set `POMICH_REQUIRE_PARTNER_APPROVAL=1` and restart.
+6. Smoke: health, client order → partner accept → completion with test accounts; partner pins show an area; Telegram `/phone` saves a contact.
+
+Still open: nginx `server_tokens off`; GitHub Actions pinned by tag, not SHA; partner Telegram username/phone shown to clients is self-declared.
+
 # Security audit — POMICH (2026-09)
 
 Code fixes in this branch address the highest-risk findings below. Remaining items need ops rotation or follow-up PRs.
