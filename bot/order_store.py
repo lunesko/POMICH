@@ -1979,50 +1979,8 @@ def _sync_phone_linked_verification(
     profile: Dict[str, Any],
     store_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Inherit verified status from another profile/provider with the same phone or linked cabinet."""
-    if normalize_verification_status(profile.get("verificationStatus"), "unverified") == "verified":
-        return profile
-
-    customer_id = str(profile.get("id") or "").strip()
-    linked_provider_id = str(profile.get("linkedProviderId") or "").strip()
-    if not linked_provider_id and customer_id.startswith("tg-"):
-        linked_provider_id = f"provider-{customer_id}"
-    if linked_provider_id:
-        # Provider rows live in the provider store; never reuse the customer store_path here.
-        linked_provider = get_provider_profile(linked_provider_id)
-        if linked_provider and is_provider_verified(linked_provider):
-            return _mark_profile_phone_verified(
-                profile,
-                source_verification=linked_provider.get("verification")
-                if isinstance(linked_provider.get("verification"), dict)
-                else None,
-                linked_provider_id=linked_provider_id,
-            )
-
-    phone = str(profile.get("phone") or "").strip()
-    if not phone:
-        return profile
-    linked = find_verified_customer_by_phone(
-        phone,
-        exclude_id=customer_id,
-        store_path=store_path,
-    )
-    if linked is not None:
-        return _mark_profile_phone_verified(
-            profile,
-            source_verification=linked.get("verification") if isinstance(linked.get("verification"), dict) else None,
-            linked_provider_id=str(linked.get("linkedProviderId") or "").strip(),
-        )
-
-    provider = find_registered_provider_by_phone(phone)
-    if provider is not None and is_provider_verified(provider):
-        return _mark_profile_phone_verified(
-            profile,
-            source_verification=provider.get("verification") if isinstance(provider.get("verification"), dict) else None,
-            linked_provider_id=str(provider.get("id") or "").strip(),
-        )
+    """Never inherit phone verification from another account."""
     return profile
-
 
 def _maybe_persist_phone_linked_verification(
     profile: Dict[str, Any],
@@ -3775,30 +3733,9 @@ def _customer_ids_for_order_history(
     customer_id: str,
     customer_store_path: Optional[Path] = None,
 ) -> set[str]:
-    """Include phone-linked guest/tg aliases so cabinet history is not empty after re-login."""
+    """Authorize order history by immutable customer identity only."""
     needle = str(customer_id or "").strip()
-    ids: set[str] = {needle} if needle else set()
-    if not needle:
-        return ids
-    profile = get_customer_profile(needle, customer_store_path) or {}
-    phone_digits = _customer_profile_phone_digits(profile)
-    if not phone_digits or len(phone_digits) != 12:
-        # Partner→client soft-patch may leave tg-* without phone; use linked provider phone.
-        provider_id = resolve_linked_provider_id(needle, profile)
-        if provider_id:
-            provider = get_provider_profile(provider_id)
-            if provider:
-                phone_digits = _normalize_ukraine_phone_digits(str(provider.get("phone") or ""))
-    if not phone_digits or len(phone_digits) != 12:
-        return ids
-    for other in load_customer_profiles(customer_store_path):
-        other_id = str(other.get("id") or "").strip()
-        if not other_id or other_id in ids:
-            continue
-        if _customer_profile_phone_digits(other) == phone_digits:
-            ids.add(other_id)
-    return ids
-
+    return {needle} if needle else set()
 
 def rebind_customer_orders(
     from_customer_ids: set[str] | list[str],
