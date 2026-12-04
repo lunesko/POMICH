@@ -1351,6 +1351,8 @@ def update_customer_profile(customer_id: str, data: Dict[str, Any], store_path: 
                     _ensure_customer_phone_available(customer_id, str(payload.get("phone") or ""), profiles, path)
                     # Verification belongs to the old number, never to its replacement.
                     payload["verification"] = {**(payload.get("verification") or {}), "phone": False}
+                    payload["verification"].pop("telegramContactPhone", None)
+                    payload["verification"].pop("telegramContactVerifiedAt", None)
                     payload["verificationStatus"] = "unverified"
             payload["updatedAt"] = now
             payload["profileCompleteness"] = _customer_profile_completeness(payload)
@@ -1592,28 +1594,44 @@ def _customer_profile_phone_digits(profile: Dict[str, Any]) -> str:
 
 
 def find_telegram_user_id_by_phone(phone: str, store_path: Optional[Path] = None) -> Optional[str]:
-    """Resolve Telegram user id from a tg-{id} profile or registered provider with the same phone."""
+    """Resolve only phone numbers proven through a Telegram self-contact."""
     target = _normalize_ukraine_phone_digits(phone)
     if not target or len(target) != 12:
         return None
     for profile in load_customer_profiles(store_path):
         customer_id = str(profile.get("id") or "")
-        if not customer_id.startswith("tg-"):
+        verification = profile.get("verification") or {}
+        if not customer_id.startswith("tg-") or not isinstance(verification, dict):
             continue
         if _customer_profile_phone_digits(profile) != target:
             continue
-        verification = profile.get("verification") if isinstance(profile.get("verification"), dict) else {}
-        telegram_user_id = str(verification.get("telegramUserId") or customer_id[3:]).strip()
-        return telegram_user_id or None
-    # Partner cabinet may hold the working phone while the tg-* row keeps another number.
-    provider = find_registered_provider_by_phone(phone)
-    if provider:
-        return resolve_provider_telegram_user_id(
-            str(provider.get("id") or ""),
-            customer_store_path=store_path,
-        )
+        if verification.get("telegramContactPhone") != target:
+            continue
+        if str(verification.get("telegramUserId") or "") == customer_id[3:]:
+            return customer_id[3:]
     return None
 
+
+def record_telegram_self_contact(user_id: str, phone: str, store_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Internal webhook-only operation after matching contact and sender IDs."""
+    target = _normalize_ukraine_phone_digits(phone)
+    if not _is_valid_ukraine_mobile_phone(phone):
+        raise ValueError("invalid_phone")
+    customer_id = f"tg-{user_id}"
+    with STORE_LOCK:
+        path = store_path or _default_customer_store_path()
+        profile = update_customer_profile(customer_id, {"phone": phone}, path)
+        profiles = load_customer_profiles(path)
+        for index, item in enumerate(profiles):
+            if str(item.get("id")) == customer_id:
+                verification = dict(item.get("verification") or {})
+                verification["telegramContactPhone"] = target
+                verification["telegramContactVerifiedAt"] = _now_iso()
+                item["verification"] = verification
+                profiles[index] = item
+                save_customer_profiles(profiles, path)
+                return dict(item)
+        raise ValueError("customer_not_found")
 
 def find_verified_customer_by_phone(
     phone: str,
