@@ -1360,7 +1360,7 @@ def test_ensure_linked_provider_profile_creates_registered_row_for_verified_cust
     assert status["linkedProviderId"] == "provider-tg-829741830"
 
 
-def test_guest_inherits_verification_from_tg_profile_by_phone(tmp_path, monkeypatch):
+def test_guest_does_not_inherit_verification_from_tg_profile_by_phone(tmp_path, monkeypatch):
     from bot import otp_verification
     from bot.order_store import get_customer_profile
 
@@ -1388,8 +1388,9 @@ def test_guest_inherits_verification_from_tg_profile_by_phone(tmp_path, monkeypa
     otp_verification.confirm_customer_verification_code("tg-829741830", "654321", customer_store_path=store_path)
 
     loaded = get_customer_profile("guest-browser-1", store_path=store_path)
-    assert loaded["verificationStatus"] == "verified"
-    assert loaded["verification"]["phone"] is True
+    # Security: a phone typed into another row is not proof of owning it. The guest
+    # confirms the number itself or logs in to the verified account by phone OTP.
+    assert loaded["verificationStatus"] != "verified"
 
 
 def test_default_customer_profile_has_empty_city(tmp_path):
@@ -1636,8 +1637,13 @@ def test_list_orders_for_customer_matches_id_and_telegram_chat(tmp_path, monkeyp
         {"name": "Віталій", "phone": "+380661007434", "city": "Ужгород"},
         store_path=customer_path,
     )
-    # Legacy guest row with same phone (pre-uniqueness era / imported data).
+    # Phone-linked history is shown only after the caller proved the number (OTP).
     profiles = order_store.load_customer_profiles(customer_path)
+    for item in profiles:
+        if item.get("id") == "tg-829741830":
+            item["verificationStatus"] = "verified"
+            item["verification"] = {"phone": True}
+    # Legacy guest row with same phone (pre-uniqueness era / imported data).
     profiles.append(
         {
             "id": "guest-old",
@@ -1938,6 +1944,13 @@ def test_history_aliases_use_linked_provider_phone_when_profile_phoneless(tmp_pa
         },
         store_path=provider_path,
     )
+    # The caller proved its number by OTP; only then phone-linked rows join its history.
+    proven = order_store.load_customer_profiles(customer_path)
+    for item in proven:
+        if item.get("id") == customer_id:
+            item["verificationStatus"] = "verified"
+            item["verification"] = {"phone": True}
+    order_store.save_customer_profiles(proven, customer_path)
     # Guest row keeps the same phone (legacy duplicate); tg row has no phone persisted.
     profiles = order_store.load_customer_profiles(customer_path)
     profiles.append(

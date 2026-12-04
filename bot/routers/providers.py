@@ -14,6 +14,7 @@ from bot.api_deps import (
     require_any_provider_auth,
     require_provider_auth,
 )
+from bot.provider_eligibility import provider_can_take_orders
 from bot.occupied_territories import filter_non_occupied_providers, is_occupied_coordinates, occupied_zone_name
 from bot.settlements import (
     filter_providers_by_city,
@@ -24,6 +25,8 @@ from bot.settlements import (
 )
 from bot.order_store import (
     DispatchConflict,
+    is_provider_profile_complete,
+    provider_phone_owned_by_other_customer,
     accept_offer,
     build_empty_provider_profile_shell,
     decline_offer,
@@ -41,6 +44,8 @@ from bot.order_store import (
 from bot.realtime import publish_order_event, publish_provider_event
 from bot.runtime_store import sql_map_providers, sql_storage_enabled
 from bot.telegram_bot import notify_order_accepted
+
+MAX_NEARBY_RADIUS_KM = 100.0
 
 router = APIRouter(tags=["providers"])
 
@@ -322,8 +327,14 @@ def map_nearby_orders(
     Completed, cancelled, assigned, and other non-searching orders are never returned.
     Requires a partner session so anonymous clients cannot scrape live request pins.
     """
-    require_any_provider_auth(authorization, x_pomich_provider_token)
-    return nearby_searching_orders(lat, lng, radius_km=radius_km, service=service)
+    principal = require_any_provider_auth(authorization, x_pomich_provider_token)
+    provider = get_provider_profile(principal.subject_id)
+    # Live pins hold exact customer locations: only registered partners that can take
+    # orders see them, and only within a bounded radius around their own point.
+    if not provider or not is_provider_profile_complete(provider) or not provider_can_take_orders(provider):
+        raise HTTPException(status_code=403, detail="provider_not_eligible")
+    max_radius = min(MAX_NEARBY_RADIUS_KM, max(1.0, float(provider.get("serviceRadiusKm") or 20)) + 5.0)
+    return nearby_searching_orders(lat, lng, radius_km=min(max(radius_km, 0.0), max_radius), service=service)
 
 
 @router.get("/providers/{provider_id}/profile")
@@ -370,6 +381,8 @@ def patch_provider_profile(
 ) -> dict:
     require_provider_auth(provider_id, x_pomich_provider_token, authorization)
     payload = validated(ProviderProfilePatch, payload)
+    if payload.get("phone") and provider_phone_owned_by_other_customer(provider_id, str(payload["phone"])):
+        raise HTTPException(status_code=409, detail="phone_already_registered")
     try:
         return update_provider_profile(provider_id, payload)
     except ValueError as exc:

@@ -422,7 +422,7 @@ def test_telegram_otp_resolves_chat_id_via_provider_phone(otp_env, tmp_path, mon
     assert sent["channel"] == "telegram"
 
 
-def test_guest_inherits_verification_from_verified_provider_phone(otp_env, tmp_path, monkeypatch) -> None:
+def test_guest_does_not_inherit_verification_from_verified_provider_phone(otp_env, tmp_path, monkeypatch) -> None:
     customer_path, _ = otp_env
     provider_path = tmp_path / "providers.json"
     monkeypatch.setattr("bot.order_store._default_provider_store_path", lambda: provider_path)
@@ -449,9 +449,9 @@ def test_guest_inherits_verification_from_verified_provider_phone(otp_env, tmp_p
     verify_provider_phone_otp("provider-tg-6863802123", store_path=provider_path)
 
     loaded = get_customer_profile("guest-arsen-2", customer_path)
-    assert loaded["verificationStatus"] == "verified"
-    assert loaded["verification"]["phone"] is True
-    assert loaded.get("linkedProviderId") == "provider-tg-6863802123"
+    # Security: typing a partner's phone must not inherit its verification or partner link.
+    assert loaded["verificationStatus"] != "verified"
+    assert loaded.get("linkedProviderId") != "provider-tg-6863802123"
 
 
 def test_otp_prefers_provider_bot_for_partner_mini_app(otp_env, monkeypatch) -> None:

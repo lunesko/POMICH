@@ -1931,6 +1931,28 @@ def _ensure_provider_phone_available(
         raise ValueError(PHONE_ALREADY_REGISTERED)
 
 
+def provider_phone_owned_by_other_customer(provider_id: str, phone: str) -> bool:
+    """True when a registered customer of another account already holds this phone.
+
+    Used by the public partner-profile API: a phone typed into a partner form is not
+    proof of ownership, so it may not take over a number another client registered.
+    """
+    target = _normalize_ukraine_phone_digits(str(phone or ""))
+    if not target or len(target) != 12:
+        return False
+    provider = get_provider_profile(str(provider_id))
+    if provider and _normalize_ukraine_phone_digits(str(provider.get("phone") or "")) == target:
+        return False
+    owner = find_registered_customer_by_phone(phone)
+    if owner is None:
+        return False
+    owner_id = str(owner.get("id") or "")
+    own_customer_id = resolve_customer_id_for_provider(str(provider_id))
+    if not own_customer_id and str(provider_id).startswith("provider-"):
+        own_customer_id = str(provider_id)[len("provider-"):]
+    return owner_id != own_customer_id
+
+
 def sync_linked_provider_phone_verification_from_customer(
     provider_id: str,
     store_path: Optional[Path] = None,
@@ -1999,28 +2021,9 @@ def _sync_phone_linked_verification(
                 linked_provider_id=linked_provider_id,
             )
 
-    phone = str(profile.get("phone") or "").strip()
-    if not phone:
-        return profile
-    linked = find_verified_customer_by_phone(
-        phone,
-        exclude_id=customer_id,
-        store_path=store_path,
-    )
-    if linked is not None:
-        return _mark_profile_phone_verified(
-            profile,
-            source_verification=linked.get("verification") if isinstance(linked.get("verification"), dict) else None,
-            linked_provider_id=str(linked.get("linkedProviderId") or "").strip(),
-        )
-
-    provider = find_registered_provider_by_phone(phone)
-    if provider is not None and is_provider_verified(provider):
-        return _mark_profile_phone_verified(
-            profile,
-            source_verification=provider.get("verification") if isinstance(provider.get("verification"), dict) else None,
-            linked_provider_id=str(provider.get("id") or "").strip(),
-        )
+    # Typing a phone that another verified profile or partner uses is not proof of owning it.
+    # Verification (and partner links) are never inherited by phone match alone; the user
+    # confirms the number with an OTP or logs in to the existing account by phone.
     return profile
 
 
@@ -3782,6 +3785,9 @@ def _customer_ids_for_order_history(
         return ids
     profile = get_customer_profile(needle, customer_store_path) or {}
     phone_digits = _customer_profile_phone_digits(profile)
+    # Phone equality alone is not identity: only a caller who proved the number may see
+    # history stored under other rows with the same phone.
+    phone_proven = normalize_verification_status(profile.get("verificationStatus"), "unverified") == "verified"
     if not phone_digits or len(phone_digits) != 12:
         # Partner→client soft-patch may leave tg-* without phone; use linked provider phone.
         provider_id = resolve_linked_provider_id(needle, profile)
@@ -3789,7 +3795,8 @@ def _customer_ids_for_order_history(
             provider = get_provider_profile(provider_id)
             if provider:
                 phone_digits = _normalize_ukraine_phone_digits(str(provider.get("phone") or ""))
-    if not phone_digits or len(phone_digits) != 12:
+                phone_proven = phone_proven or is_provider_verified(provider)
+    if not phone_digits or len(phone_digits) != 12 or not phone_proven:
         return ids
     for other in load_customer_profiles(customer_store_path):
         other_id = str(other.get("id") or "").strip()

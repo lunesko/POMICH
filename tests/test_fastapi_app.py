@@ -1695,6 +1695,8 @@ def test_map_nearby_orders_excludes_completed_and_cancelled(monkeypatch, tmp_pat
         {"id": "PM-CANCEL", "service": "tow", "status": "cancelled", "customerCoordinates": coords},
     )
     client = TestClient(app)
+    from tests.helpers import eligible_provider
+    eligible_provider("p1")
     provider_headers = _provider_session_headers(client, "p1")
     response = client.get(
         "/api/map/orders/nearby",
