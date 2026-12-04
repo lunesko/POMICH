@@ -31,7 +31,7 @@ def telegram_session(
 ) -> dict:
     verified = verify_init_data_or_raise(x_telegram_init_data, x_pomich_telegram_bot)
     user = (verified or {}).get("user") or {}
-    if user.get("id") and str(user.get("id")) != str(chat_id):
+    if not user.get("id") or str(user.get("id")) != str(chat_id):
         raise HTTPException(status_code=401, detail="telegram_user_mismatch")
 
     session = get_telegram_session(chat_id) or {"chatId": chat_id}
