@@ -610,9 +610,8 @@ def send_customer_verification_code(
             and not phone_changing
             and send_reason != "auth/customer/phone/login/send"
         ):
-            if channel == "telegram":
-            if channel == "telegram":
-            _verify_linked_provider_after_otp(customer_id, customer_store_path)
+            if normalized_channel == "telegram":
+                _verify_linked_provider_after_otp(customer_id, customer_store_path)
             verified_profile = get_customer_profile(customer_id, customer_store_path)
             return {
                 "ok": True,
