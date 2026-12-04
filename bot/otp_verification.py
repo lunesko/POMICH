@@ -611,6 +611,7 @@ def send_customer_verification_code(
             and send_reason != "auth/customer/phone/login/send"
         ):
             if channel == "telegram":
+            if channel == "telegram":
             _verify_linked_provider_after_otp(customer_id, customer_store_path)
             verified_profile = get_customer_profile(customer_id, customer_store_path)
             return {
@@ -874,6 +875,15 @@ def confirm_customer_verification_code(
 
         channel = str(record.get("channel") or "telegram")
         hashed_customer_id = str(record.get("customerId") or store_key or customer_id).strip() or customer_id
+        profile = get_customer_profile(customer_id, customer_store_path) or {}
+        if channel == "telegram":
+            if _customer_profile_phone_digits(profile) != _normalize_ukraine_phone_digits(str(record.get("phone") or "")):
+                raise OtpVerificationError("code_invalid", "verification destination changed")
+        elif channel == "email":
+            if str(profile.get("email") or "").strip().lower() != str(record.get("target") or "").strip().lower():
+                raise OtpVerificationError("code_invalid", "verification destination changed")
+        else:
+            raise OtpVerificationError("code_invalid", "unsupported verification channel")
         expected_hash = str(record.get("codeHash") or "")
         actual_hash = _hash_otp_code(hashed_customer_id, channel, normalized_code)
         failed_attempts = int(record.get("failedAttempts") or 0)
