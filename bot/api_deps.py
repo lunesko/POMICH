@@ -290,9 +290,8 @@ def hash_password(password: str) -> str:
 
         # PHC string already starts with $argon2id$
         return PasswordHasher().hash(supplied)
-    except Exception:
-        digest = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
-        return f"sha256:{digest}"
+    except Exception as exc:
+        raise RuntimeError("Argon2id password hashing unavailable") from exc
 
 
 def password_matches(account: dict, password: str) -> bool:
