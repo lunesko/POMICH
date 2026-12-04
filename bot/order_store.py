@@ -1908,11 +1908,9 @@ def _ensure_provider_phone_available(
     customer_id = resolve_customer_id_for_provider(str(provider_id))
     if not customer_id and str(provider_id).startswith("provider-"):
         customer_id = str(provider_id)[len("provider-") :].strip()
-    if customer_id:
-        customer_profile = get_customer_profile(customer_id, customer_store_path)
-        customer_phone = _customer_profile_phone_digits(customer_profile)
-        if customer_phone == target:
-            return
+    for customer in load_customer_profiles(customer_store_path):
+        if _customer_profile_phone_digits(customer) == target and str(customer.get("id") or "") != customer_id:
+            raise ValueError(PHONE_ALREADY_REGISTERED)
     existing = find_registered_provider_by_phone(
         phone_value,
         exclude_id=str(provider_id),
