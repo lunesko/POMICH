@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import os
 import uuid
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
@@ -59,7 +60,8 @@ def _secrets_match(supplied: str | None, expected: str) -> bool:
 @router.post("/auth/admin/session")
 def create_admin_session(response: Response, x_pomich_admin_token: str | None = Header(default=None)) -> dict:
     secret = configured_admin_secret()
-    if not _secrets_match(x_pomich_admin_token, secret):
+    bootstrap_token = (os.getenv("POMICH_ADMIN_TOKEN") or "").strip()
+    if not _secrets_match(x_pomich_admin_token, bootstrap_token):
         raise HTTPException(status_code=401, detail="admin_token_invalid")
     session = issue_browser_login("admin", "admin", secret)
     set_browser_session(response, session)
@@ -81,7 +83,8 @@ def create_admin_account_session(payload: dict, response: Response) -> dict:
 @router.post("/auth/provider/session")
 def create_provider_session(payload: dict, response: Response, x_pomich_provider_token: str | None = Header(default=None)) -> dict:
     secret = configured_provider_secret()
-    if not _secrets_match(x_pomich_provider_token, secret):
+    bootstrap_token = (os.getenv("POMICH_PROVIDER_TOKEN") or "").strip()
+    if not _secrets_match(x_pomich_provider_token, bootstrap_token):
         raise HTTPException(status_code=401, detail="provider_token_invalid")
     provider_id = str(payload.get("providerId") or "").strip()
     if not provider_id:
