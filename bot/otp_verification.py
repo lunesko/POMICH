@@ -46,8 +46,8 @@ def _run_in_background(fn) -> None:
     thread = threading.Thread(target=fn, daemon=True)
     thread.start()
 
-UK_OTP_EMAIL_MESSAGE = "Ваш код підтвердження POMICH: {code}. Дійсний 10 хв."
-UK_OTP_TELEGRAM_MESSAGE = "Ваш код підтвердження POMICH: <code>{code}</code>\n\nДійсний 10 хв."
+UK_OTP_EMAIL_MESSAGE = "Ваш код підтвердження POMICH: {code}. Дійсний 10 хв. Нікому не повідомляйте код. POMICH не просить передавати його іншим."
+UK_OTP_TELEGRAM_MESSAGE = "Ваш код підтвердження POMICH: <code>{code}</code>\n\nДійсний 10 хв. Нікому не повідомляйте код."
 UK_EMAIL_SUBJECT = "Код підтвердження POMICH"
 
 
@@ -610,6 +610,7 @@ def send_customer_verification_code(
             and not phone_changing
             and send_reason != "auth/customer/phone/login/send"
         ):
+            if channel == "telegram":
             _verify_linked_provider_after_otp(customer_id, customer_store_path)
             verified_profile = get_customer_profile(customer_id, customer_store_path)
             return {
@@ -852,7 +853,6 @@ def confirm_customer_verification_code(
         raise OtpVerificationError("invalid_code_format", "code must be a 6-digit number")
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    linked_owner_id = ""
     with _otp_transaction(store_path):
         _require_sql_otp_customer(customer_id, store_path)
         otp_path = store_path or _default_otp_store_path()
@@ -860,32 +860,9 @@ def confirm_customer_verification_code(
         record = store.get(customer_id) if isinstance(store.get(customer_id), dict) else None
         store_key = customer_id
         if not isinstance(record, dict) or not record.get("codeHash"):
-            profile = get_customer_profile(customer_id, customer_store_path) or {}
-            chat_id = _telegram_chat_id_for_customer(
-                customer_id,
-                profile if isinstance(profile, dict) else {},
-                phone=str(profile.get("phone") or "").strip() or None,
-                customer_store_path=customer_store_path,
-            )
-            live = _find_live_otp_for_destination(
-                store,
-                now,
-                telegram_chat_id=chat_id,
-                phone=str(profile.get("phone") or "").strip() or None,
-                email=str(profile.get("email") or "").strip() or None,
-            )
-            if live is None:
-                if isinstance(record, dict):
-                    store.pop(customer_id, None)
-                    _save_otp_store(store, otp_path)
-                    raise OtpVerificationError("code_expired", "verification code expired")
-                raise OtpVerificationError("code_not_found", "verification code not found or expired")
-            record = live
-            store_key = str(live.get("customerId") or "")
-            for key, value in store.items():
-                if value is live:
-                    store_key = str(key)
-                    break
+            raise OtpVerificationError("code_not_found", "verification code not found or expired")
+        if str(record.get("customerId") or customer_id) != str(customer_id):
+            raise OtpVerificationError("code_not_found", "verification code not found or expired")
 
         expires_at = _parse_iso(record.get("expiresAt"))
         if expires_at is None or expires_at <= now:
@@ -923,15 +900,7 @@ def confirm_customer_verification_code(
         if store_key != customer_id:
             store.pop(customer_id, None)
         _save_otp_store(store, otp_path)
-        linked_owner_id = hashed_customer_id if hashed_customer_id != customer_id else ""
-
-        updated = _apply_customer_otp_verification(customer_id, channel, customer_store_path)
-        if linked_owner_id:
-            try:
-                _apply_customer_otp_verification(linked_owner_id, channel, customer_store_path)
-            except OtpVerificationError:
-                pass
-        return updated
+        return _apply_customer_otp_verification(customer_id, channel, customer_store_path)
 
 
 def _apply_customer_otp_verification(
