@@ -254,6 +254,13 @@ def test_fastapi_updates_provider_presence(monkeypatch, tmp_path) -> None:
         },
     )
 
+    denied = client.patch(
+        "/api/providers/provider-oleksandr/presence", headers=provider_headers,
+        json={"status": "online", "location": {"lat": 48.63, "lng": 22.27}},
+    )
+    assert denied.status_code == 400  # A changed phone needs fresh proof before duty.
+    order_store.verify_provider_phone_otp("provider-oleksandr")
+
     response = client.patch(
         "/api/providers/provider-oleksandr/presence",
         headers=provider_headers,
