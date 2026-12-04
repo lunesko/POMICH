@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from bot.order_store import (
     get_customer_profile,
+    record_telegram_self_contact,
     get_order,
     get_provider_offers,
     get_provider_profile,
@@ -672,6 +673,26 @@ def handle_update(
             upsert_telegram_customer_profile(user, bot_kind=kind)
         except Exception:
             pass
+
+    if text.split("@", 1)[0] == "/verify_phone" and chat.get("type") == "private" and str(chat_id) == tg_user_id:
+        bot.send_message(chat_id, "Поділіться власним номером телефону для підтвердження.", reply_markup={
+            "keyboard": [[{"text": "Поділитися контактом", "request_contact": True}]],
+            "resize_keyboard": True, "one_time_keyboard": True,
+        })
+        return {"handled": True, "type": "contact-request", "botKind": kind}
+
+    contact = message.get("contact")
+    if isinstance(contact, dict):
+        if chat.get("type") != "private" or not tg_user_id or str(chat_id) != tg_user_id or str(contact.get("user_id") or "") != tg_user_id:
+            bot.send_message(chat_id, "Потрібно поділитися саме власним контактом.")
+            return {"handled": True, "type": "contact-rejected", "botKind": kind}
+        try:
+            record_telegram_self_contact(tg_user_id, str(contact.get("phone_number") or ""))
+        except ValueError:
+            bot.send_message(chat_id, "Не вдалося підтвердити номер. Зверніться до підтримки POMICH.")
+            return {"handled": True, "type": "contact-rejected", "botKind": kind}
+        bot.send_message(chat_id, "Контакт отримано. Поверніться до POMICH для підтвердження.", reply_markup={"remove_keyboard": True})
+        return {"handled": True, "type": "contact-recorded", "botKind": kind}
 
     if not text.startswith("/"):
         if kind == "provider":
