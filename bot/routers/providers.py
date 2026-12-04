@@ -2,6 +2,8 @@ from __future__ import annotations
 from bot.api_requests import request_schema
 
 import time
+import math
+from bot.provider_eligibility import provider_can_take_orders
 from typing import Any
 
 from fastapi import APIRouter, Body, Header, HTTPException
@@ -322,8 +324,21 @@ def map_nearby_orders(
     Completed, cancelled, assigned, and other non-searching orders are never returned.
     Requires a partner session so anonymous clients cannot scrape live request pins.
     """
-    require_any_provider_auth(authorization, x_pomich_provider_token)
-    return nearby_searching_orders(lat, lng, radius_km=radius_km, service=service)
+    principal = require_any_provider_auth(authorization, x_pomich_provider_token)
+    provider = get_provider_profile(principal.subject_id)
+    if not provider or not provider.get("registeredAt") or not provider_can_take_orders(provider):
+        raise HTTPException(status_code=403, detail="provider_verification_required")
+    if provider.get("verificationStatus") != "verified":
+        raise HTTPException(status_code=403, detail="provider_verification_required")
+    if not math.isfinite(radius_km) or radius_km <= 0:
+        raise HTTPException(status_code=400, detail="invalid_radius")
+    location = provider.get("location") or {}
+    try:
+        center_lat, center_lng = float(location["lat"]), float(location["lng"])
+        allowed_radius = min(100.0, float(provider.get("serviceRadiusKm") or 15) + 5.0)
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=403, detail="provider_location_required")
+    return nearby_searching_orders(center_lat, center_lng, radius_km=min(radius_km, allowed_radius), service=service)
 
 
 @router.get("/providers/{provider_id}/profile")
