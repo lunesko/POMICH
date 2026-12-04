@@ -41,7 +41,7 @@ describe("OrderRequestSheet", () => {
       />,
     )
 
-    expect(screen.getByText("Адресу не вказано")).toBeVisible()
+    expect(screen.getByText(/уточнюється · точна адреса після підтвердження ціни/)).toBeVisible()
     expect(screen.getByRole("button", { name: /ПРИЙНЯТИ З ЦІНОЮ/i })).toBeInTheDocument()
     expect(screen.getByLabelText("Вартість послуги в гривнях")).toHaveValue("900")
 

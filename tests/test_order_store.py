@@ -404,7 +404,7 @@ def test_dispatch_wave2_adds_next_providers_after_wait(tmp_path):
     assert {offer["providerId"] for offer in offers} == {"p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"}
 
 
-def test_provider_offer_payload_includes_customer_coordinates(tmp_path):
+def test_provider_offer_payload_has_only_approximate_coordinates(tmp_path):
     order_path = tmp_path / "orders.json"
     provider_path = tmp_path / "providers.json"
     offer_path = tmp_path / "offers.json"
@@ -425,8 +425,11 @@ def test_provider_offer_payload_includes_customer_coordinates(tmp_path):
     offers = get_provider_offers("p1", order_path, offer_path)
 
     assert len(offers) == 1
-    assert offers[0]["customerCoordinates"] == pickup
-    assert offers[0]["approximateLocation"] == "вул. Швабська, Ужгород"
+    # Privacy: before assignment the partner sees an area, not the exact point or address.
+    assert offers[0]["customerCoordinates"] == {"lat": 48.62, "lng": 22.29}
+    assert offers[0]["customerCoordinates"] != pickup
+    assert offers[0]["approximateLocation"] == "Ужгород"
+    assert offers[0]["locationPrecision"] == "approximate"
     assert offers[0]["vehicleState"] == "Не заводиться"
     assert offers[0]["distanceKm"] > 0
     assert offers[0]["etaMinutes"] >= 2
@@ -1601,7 +1604,7 @@ def test_save_order_truncates_long_customer_comment(tmp_path):
     assert len(order["customerComment"]) == 500
 
 
-def test_provider_offer_includes_customer_comment(tmp_path):
+def test_provider_offer_hides_customer_comment_until_assignment(tmp_path):
     order_path = tmp_path / "orders.json"
     offer_path = tmp_path / "offers.json"
     provider_path = tmp_path / "providers.json"
@@ -1620,7 +1623,8 @@ def test_provider_offer_includes_customer_comment(tmp_path):
     offers = get_provider_offers("p1", order_path, offer_path)
 
     assert len(offers) == 1
-    assert offers[0]["customerComment"] == "Паркінг -1, біля ліфта"
+    # The comment may describe the exact spot: only the assigned partner reads it.
+    assert "customerComment" not in offers[0]
 
 
 def test_list_orders_for_customer_matches_id_and_telegram_chat(tmp_path, monkeypatch):

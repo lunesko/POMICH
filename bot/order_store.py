@@ -972,12 +972,12 @@ def nearby_searching_orders(
             "id": order.get("id"),
             "service": order_service,
             "status": peek_order_status(order.get("status")) or "searching",
-            "customerLocation": order.get("customerLocation"),
+            "customerLocation": approximate_area_label(order.get("customerLocation")),
             "vehicleState": order.get("vehicleState"),
             "serviceDetails": order.get("serviceDetails"),
-            "customerComment": order.get("customerComment"),
-            "customerCoordinates": order_point,
-            "distanceKm": round(distance, 2),
+            "customerCoordinates": approximate_point(order_point),
+            "locationPrecision": "approximate",
+            "distanceKm": round(distance * 2) / 2,
             "createdAt": order.get("createdAt"),
             "etaMinutes": max(2, math.ceil(distance * 4)),
         }
@@ -3244,19 +3244,37 @@ def eligible_providers_for_order(
     return sorted(candidates, key=lambda provider: provider["distanceKm"])
 
 
+APPROXIMATE_POINT_DECIMALS = 2  # ~1.1 km north-south: an area, not a doorstep
+
+
+def approximate_point(point: Any) -> Optional[Dict[str, float]]:
+    """Customer location before assignment: rounded area, never the exact pick-up point."""
+    valid = _valid_point(point) if isinstance(point, dict) else None
+    if valid is None:
+        return None
+    return {"lat": round(valid["lat"], APPROXIMATE_POINT_DECIMALS), "lng": round(valid["lng"], APPROXIMATE_POINT_DECIMALS)}
+
+
+def approximate_area_label(location: Any) -> Optional[str]:
+    """Only the locality part of an address ("…, Ужгород" -> "Ужгород")."""
+    text = str(location or "").strip()
+    if not text:
+        return None
+    return text.rsplit(",", 1)[-1].strip() or None
+
+
 def _public_offer_payload(offer: Dict[str, Any], order: Dict[str, Any]) -> Dict[str, Any]:
-    customer_coordinates = order.get("customerCoordinates")
-    if not isinstance(customer_coordinates, dict):
-        customer_coordinates = None
+    # Until the partner is assigned, an offer carries the area, service and distance only:
+    # exact point, address and the customer's comment are for the assigned partner.
     return {
         **offer,
         "orderStatus": normalize_order_status(order.get("status")),
         "service": normalize_service(order.get("service")),
         "vehicleState": order.get("vehicleState"),
         "serviceDetails": order.get("serviceDetails"),
-        "approximateLocation": order.get("customerLocation"),
-        "customerComment": order.get("customerComment"),
-        "customerCoordinates": customer_coordinates,
+        "approximateLocation": approximate_area_label(order.get("customerLocation")),
+        "customerCoordinates": approximate_point(order.get("customerCoordinates")),
+        "locationPrecision": "approximate",
         "etaMinutes": offer.get("etaMinutes") or max(2, math.ceil(float(offer.get("distanceKm") or 0) * 4)),
             "etaSource": offer.get("etaSource", "approximate"),
             "roadDistanceKm": offer.get("roadDistanceKm"),
