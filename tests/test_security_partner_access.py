@@ -44,3 +44,23 @@ def test_live_pins_show_an_area_not_the_doorstep(monkeypatch, tmp_path) -> None:
     assert pin["customerCoordinates"] == {"lat": 48.62, "lng": 22.29}
     assert pin["customerLocation"] == "Ужгород"
     assert "customerComment" not in pin
+
+
+def test_idle_guests_are_purged_but_guests_with_orders_stay(monkeypatch, tmp_path) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from bot import order_store
+    from bot.data_lifecycle import purge_idle_guests
+
+    use_temp_store(monkeypatch, tmp_path)
+    old = (datetime.now(timezone.utc) - timedelta(days=30)).replace(tzinfo=None).isoformat() + "Z"
+    order_store.save_customer_profiles([
+        {"id": "guest-idle", "createdAt": old, "updatedAt": old},
+        {"id": "guest-buyer", "createdAt": old, "updatedAt": old},
+    ])
+    save_order({"service": "tow", "status": "completed", "customerId": "guest-buyer",
+                "customerCoordinates": {"lat": 48.62, "lng": 22.28}})
+    result = purge_idle_guests()
+    remaining = {profile["id"] for profile in order_store.load_customer_profiles()}
+    assert "guest-idle" in result["customerIds"]
+    assert remaining == {"guest-buyer"}

@@ -465,6 +465,7 @@ def patch_order_status(
 @router.get("/orders/{order_id}/support")
 def order_support_cases(order_id: str, authorization: str | None = Header(default=None)) -> list[dict]:
     from bot.support_store import list_cases
+    require_customer_auth_from_bearer(authorization)  # no order-id oracle for anonymous callers
     order = get_order(order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="order not found")
@@ -476,6 +477,7 @@ def order_support_cases(order_id: str, authorization: str | None = Header(defaul
 def create_order_support_case(order_id: str, payload: dict, authorization: str | None = Header(default=None)) -> dict:
     from bot.api_requests import SupportCaseCreate
     from bot.support_store import create_case, SupportCaseOwnerUnavailable
+    require_customer_auth_from_bearer(authorization)  # no order-id oracle for anonymous callers
     order = get_order(order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="order not found")

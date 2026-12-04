@@ -1563,11 +1563,10 @@ def _profile_is_older_than(profile: Dict[str, Any], threshold: datetime) -> bool
     raw = str(profile.get("updatedAt") or profile.get("createdAt") or "").strip()
     if not raw:
         return False
-    normalized = raw.replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(normalized) < threshold
-    except ValueError:
-        return raw[:19] < threshold.isoformat(timespec="seconds")
+    parsed = _parse_iso(raw)  # naive UTC, same as threshold (aware vs naive raised TypeError)
+    if parsed is not None:
+        return parsed < threshold
+    return raw[:19] < threshold.isoformat(timespec="seconds")
 
 
 def purge_stale_guest_customers(
