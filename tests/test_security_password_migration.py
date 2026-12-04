@@ -37,3 +37,12 @@ def test_hash_password_never_falls_back_to_sha256(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", missing_argon)
     with pytest.raises(RuntimeError, match="Argon2"):
         hash_password("synthetic-test-password")
+
+
+def test_provider_map_migration_preserves_implicit_identity():
+    env = 'POMICH_PROVIDER_ACCOUNTS={"provider-p1":{"username":"partner","password":"synthetic"}}\n'
+    updated, _ = upgrade(env)
+    account = json.loads(updated.split("=", 1)[1].replace("$$", "$"))[0]
+    assert account["providerId"] == "provider-p1"
+    assert account["username"] == "partner"
+    assert password_matches(account, "synthetic")

@@ -1575,6 +1575,9 @@ def purge_stale_guest_customers(
     order_store_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     threshold = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=max(1, int(days)))
+    if _should_use_sql_store(store_path, _default_customer_store_path):
+        from bot.runtime_store import sql_purge_stale_guest_customers
+        return sql_purge_stale_guest_customers(threshold)
     orders = load_orders(order_store_path)
     customer_ids_with_orders = {
         str(order.get("customerId") or order.get("customer_id") or "").strip()
@@ -1603,7 +1606,8 @@ def purge_stale_guest_customers(
                 continue
             removed_ids.append(customer_id)
 
-        save_customer_profiles(kept, path)
+        if removed_ids:
+            save_customer_profiles(kept, path)
         return {"deleted": len(removed_ids), "customerIds": removed_ids, "remaining": len(kept)}
 
 

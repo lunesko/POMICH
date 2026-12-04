@@ -20,7 +20,13 @@ ACCOUNT_KEYS = ("POMICH_ADMIN_ACCOUNTS", "POMICH_PROVIDER_ACCOUNTS")
 def _accounts(raw: str) -> list[dict]:
     value = json.loads(raw.replace("$$", "$"))
     if isinstance(value, dict):
-        return [{"username": key, **(item if isinstance(item, dict) else {"password": str(item)})} for key, item in value.items()]
+        accounts = []
+        for key, item in value.items():
+            account = dict(item) if isinstance(item, dict) else {"password": str(item)}
+            account.setdefault("username", key)
+            account.setdefault("providerId", key)
+            accounts.append(account)
+        return accounts
     return [item for item in value if isinstance(item, dict)]
 
 
