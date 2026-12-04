@@ -141,6 +141,11 @@ def runtime_config_errors() -> list[str]:
     if not is_configured_secret(os.getenv("POMICH_PROVIDER_TOKEN")):
         errors.append("POMICH_PROVIDER_TOKEN must be set in production so partner endpoints are protected")
 
+    session_keys = [(os.getenv(name) or "").strip() for name in ("POMICH_ADMIN_SESSION_SECRET", "POMICH_PROVIDER_SESSION_SECRET", "POMICH_CUSTOMER_SESSION_SECRET")]
+    bootstrap_keys = {(os.getenv(name) or "").strip() for name in ("POMICH_ADMIN_TOKEN", "POMICH_PROVIDER_TOKEN")}
+    if not all(is_configured_secret(key) for key in session_keys) or len(set(session_keys)) != len(session_keys) or set(session_keys) & bootstrap_keys:
+        errors.append("Production requires distinct admin, provider and customer session secrets, separate from bootstrap tokens")
+
     if not is_configured_secret(os.getenv("POMICH_CUSTOMER_SESSION_SECRET")):
         errors.append("POMICH_CUSTOMER_SESSION_SECRET must be a non-placeholder secret in production")
 
@@ -235,14 +240,18 @@ def b64_decode(value: str) -> bytes:
 
 
 def configured_admin_secret() -> str:
-    secret = (os.getenv("POMICH_ADMIN_TOKEN") or "").strip()
+    secret = (os.getenv("POMICH_ADMIN_SESSION_SECRET") or "").strip()
+    if not secret and not is_production_runtime():
+        secret = (os.getenv("POMICH_ADMIN_TOKEN") or "").strip()
     if not secret:
         raise HTTPException(status_code=403, detail="admin_auth_not_configured")
     return secret
 
 
 def configured_provider_secret() -> str:
-    secret = (os.getenv("POMICH_PROVIDER_TOKEN") or "").strip()
+    secret = (os.getenv("POMICH_PROVIDER_SESSION_SECRET") or "").strip()
+    if not secret and not is_production_runtime():
+        secret = (os.getenv("POMICH_PROVIDER_TOKEN") or "").strip()
     if not secret:
         raise HTTPException(status_code=403, detail="provider_auth_not_configured")
     return secret
