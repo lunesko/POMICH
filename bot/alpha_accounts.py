@@ -95,7 +95,8 @@ def build_provider_row(spec: dict[str, Any], *, verified: bool = True) -> dict[s
         "serviceRadiusKm": 20,
         "providerKind": "dispatch",
         "verificationStatus": status,
-        "verification": {"phone": verified},
+        # Seeded by an admin for the closed pilot: counts as admin-approved.
+        "verification": {"phone": verified, **({"backgroundCheck": "passed", "reviewedBy": "alpha-seed"} if verified else {})},
         "trustedBadges": ["phone_verified"] if verified else [],
         "source": ALPHA_SOURCE,
         "alphaTest": True,

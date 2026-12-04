@@ -962,7 +962,7 @@ def nearby_searching_orders(
         order_service = normalize_service(order.get("service"))
         if normalized_service and order_service != normalized_service:
             continue
-        order_point = _valid_point(order.get("customerCoordinates"))
+        order_point = approximate_point(order.get("customerCoordinates"))
         if order_point is None:
             continue
         distance = haversine_distance_km(pickup, order_point)
@@ -972,12 +972,12 @@ def nearby_searching_orders(
             "id": order.get("id"),
             "service": order_service,
             "status": peek_order_status(order.get("status")) or "searching",
-            "customerLocation": order.get("customerLocation"),
+            "customerLocation": approximate_area_label(order.get("customerLocation")),
             "vehicleState": order.get("vehicleState"),
             "serviceDetails": order.get("serviceDetails"),
-            "customerComment": order.get("customerComment"),
-            "customerCoordinates": order_point,
-            "distanceKm": round(distance, 2),
+            "customerCoordinates": approximate_point(order_point),
+            "locationPrecision": "approximate",
+            "distanceKm": round(distance * 2) / 2,
             "createdAt": order.get("createdAt"),
             "etaMinutes": max(2, math.ceil(distance * 4)),
         }
@@ -1444,6 +1444,47 @@ def upsert_telegram_customer_profile(
         return dict(updated)
 
 
+def record_telegram_contact_phone(
+    telegram_user_id: str,
+    phone: str,
+    store_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Store the phone Telegram itself attached to this account (shared contact).
+
+    Only Telegram's own contact payload proves that a number belongs to a Telegram user;
+    a phone typed into a profile does not. Callers must check contact.user_id == from.id.
+    """
+    user_id = str(telegram_user_id or "").strip()
+    digits = _normalize_ukraine_phone_digits(str(phone or ""))
+    if not user_id or not digits:
+        raise ValueError("telegram contact invalid")
+    customer_id = f"tg-{user_id}"
+    with STORE_LOCK:
+        path = store_path or _default_customer_store_path()
+        profiles = load_customer_profiles(path)
+        now = _now_iso()
+        updated: Optional[Dict[str, Any]] = None
+        for index, profile in enumerate(profiles):
+            if str(profile.get("id")) != customer_id:
+                continue
+            updated = _normalize_customer_profile(profile)
+            profiles[index] = updated
+            break
+        if updated is None:
+            updated = _default_customer_profile(customer_id, now)
+            profiles.append(updated)
+        updated["telegramContactPhone"] = f"+{digits}"
+        updated["telegramContactVerifiedAt"] = now
+        updated["updatedAt"] = now
+        save_customer_profiles(profiles, path)
+        return dict(updated)
+
+
+def telegram_contact_phone_digits(telegram_user_id: str, store_path: Optional[Path] = None) -> str:
+    profile = get_customer_profile(f"tg-{str(telegram_user_id or '').strip()}", store_path) or {}
+    return _normalize_ukraine_phone_digits(str(profile.get("telegramContactPhone") or ""))
+
+
 def _customer_display_name(profile: Dict[str, Any]) -> str:
     name = str(profile.get("name") or "").strip()
     if is_encrypted_value(name):
@@ -1522,11 +1563,10 @@ def _profile_is_older_than(profile: Dict[str, Any], threshold: datetime) -> bool
     raw = str(profile.get("updatedAt") or profile.get("createdAt") or "").strip()
     if not raw:
         return False
-    normalized = raw.replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(normalized) < threshold
-    except ValueError:
-        return raw[:19] < threshold.isoformat(timespec="seconds")
+    parsed = _parse_iso(raw)  # naive UTC, same as threshold (aware vs naive raised TypeError)
+    if parsed is not None:
+        return parsed < threshold
+    return raw[:19] < threshold.isoformat(timespec="seconds")
 
 
 def purge_stale_guest_customers(
@@ -1931,6 +1971,28 @@ def _ensure_provider_phone_available(
         raise ValueError(PHONE_ALREADY_REGISTERED)
 
 
+def provider_phone_owned_by_other_customer(provider_id: str, phone: str) -> bool:
+    """True when a registered customer of another account already holds this phone.
+
+    Used by the public partner-profile API: a phone typed into a partner form is not
+    proof of ownership, so it may not take over a number another client registered.
+    """
+    target = _normalize_ukraine_phone_digits(str(phone or ""))
+    if not target or len(target) != 12:
+        return False
+    provider = get_provider_profile(str(provider_id))
+    if provider and _normalize_ukraine_phone_digits(str(provider.get("phone") or "")) == target:
+        return False
+    owner = find_registered_customer_by_phone(phone)
+    if owner is None:
+        return False
+    owner_id = str(owner.get("id") or "")
+    own_customer_id = resolve_customer_id_for_provider(str(provider_id))
+    if not own_customer_id and str(provider_id).startswith("provider-"):
+        own_customer_id = str(provider_id)[len("provider-"):]
+    return owner_id != own_customer_id
+
+
 def sync_linked_provider_phone_verification_from_customer(
     provider_id: str,
     store_path: Optional[Path] = None,
@@ -1950,8 +2012,7 @@ def sync_linked_provider_phone_verification_from_customer(
         return provider
     provider_phone = _normalize_ukraine_phone_digits(str(provider.get("phone") or ""))
     customer_phone = _customer_profile_phone_digits(profile)
-    linked_by_id = str(provider_id) == f"provider-{customer_id}" or str(provider.get("id") or "") == f"provider-{customer_id}"
-    if provider_phone and customer_phone and provider_phone != customer_phone and not linked_by_id:
+    if not provider_phone or provider_phone != customer_phone:
         return provider
     return verify_provider_phone_otp(provider_id, store_path)
 
@@ -1990,7 +2051,9 @@ def _sync_phone_linked_verification(
     if linked_provider_id:
         # Provider rows live in the provider store; never reuse the customer store_path here.
         linked_provider = get_provider_profile(linked_provider_id)
-        if linked_provider and is_provider_verified(linked_provider):
+        if (linked_provider and is_provider_verified(linked_provider)
+                and _customer_profile_phone_digits(profile)
+                and _customer_profile_phone_digits(profile) == _normalize_ukraine_phone_digits(str(linked_provider.get("phone") or ""))):
             return _mark_profile_phone_verified(
                 profile,
                 source_verification=linked_provider.get("verification")
@@ -1999,28 +2062,9 @@ def _sync_phone_linked_verification(
                 linked_provider_id=linked_provider_id,
             )
 
-    phone = str(profile.get("phone") or "").strip()
-    if not phone:
-        return profile
-    linked = find_verified_customer_by_phone(
-        phone,
-        exclude_id=customer_id,
-        store_path=store_path,
-    )
-    if linked is not None:
-        return _mark_profile_phone_verified(
-            profile,
-            source_verification=linked.get("verification") if isinstance(linked.get("verification"), dict) else None,
-            linked_provider_id=str(linked.get("linkedProviderId") or "").strip(),
-        )
-
-    provider = find_registered_provider_by_phone(phone)
-    if provider is not None and is_provider_verified(provider):
-        return _mark_profile_phone_verified(
-            profile,
-            source_verification=provider.get("verification") if isinstance(provider.get("verification"), dict) else None,
-            linked_provider_id=str(provider.get("id") or "").strip(),
-        )
+    # Typing a phone that another verified profile or partner uses is not proof of owning it.
+    # Verification (and partner links) are never inherited by phone match alone; the user
+    # confirms the number with an OTP or logs in to the existing account by phone.
     return profile
 
 
@@ -2270,7 +2314,7 @@ def submit_customer_verification(customer_id: str, data: Dict[str, Any], store_p
                 continue
             payload = _normalize_customer_profile(profile)
             verification = payload.get("verification") if isinstance(payload.get("verification"), dict) else {}
-            for key in ["phone", "email", "telegram", "identityDocument", "profilePhoto", "trustedContacts"]:
+            for key in ["identityDocument", "profilePhoto", "trustedContacts"]:
                 ref_value = documents.get(f"{key}Ref") or data.get(f"{key}Ref")
                 if ref_value is not None:
                     verification[f"{key}Ref"] = str(ref_value).strip()
@@ -2367,6 +2411,11 @@ def update_provider_profile(provider_id: str, data: Dict[str, Any], store_path: 
                 providers,
                 provider_store_path=store_path,
             )
+            if _normalize_ukraine_phone_digits(str(provider.get("phone") or "")) != _normalize_ukraine_phone_digits(next_phone):
+                provider["verification"] = {**(provider.get("verification") or {}), "phone": False}
+                provider["verificationStatus"] = "unverified"
+                provider["status"] = "offline"
+                provider["trustedBadges"] = _verification_badges("unverified", "provider")
             provider["phone"] = next_phone
             provider["telegram"] = str(data.get("telegram") or provider.get("telegram") or "pomich_help_bot").strip()
             provider["vehicle"] = str(data.get("vehicle") or provider.get("vehicle") or "Автодопомога").strip()
@@ -2400,6 +2449,11 @@ def update_provider_profile(provider_id: str, data: Dict[str, Any], store_path: 
             next_phone,
             provider_store_path=store_path,
         )
+        if _normalize_ukraine_phone_digits(str(provider.get("phone") or "")) != _normalize_ukraine_phone_digits(next_phone):
+            provider["verification"] = {**(provider.get("verification") or {}), "phone": False}
+            provider["verificationStatus"] = "unverified"
+            provider["status"] = "offline"
+            provider["trustedBadges"] = _verification_badges("unverified", "provider")
         provider["phone"] = next_phone
         provider["telegram"] = str(data.get("telegram") or provider.get("telegram") or "pomich_help_bot").strip()
         provider["vehicle"] = str(data.get("vehicle") or provider.get("vehicle") or "Автодопомога").strip()
@@ -2478,6 +2532,9 @@ def update_provider_profile(provider_id: str, data: Dict[str, Any], store_path: 
                 if updated.get("name"):
                     payload["name"] = updated.get("name")
                 if updated.get("phone"):
+                    if _customer_profile_phone_digits(payload) != _normalize_ukraine_phone_digits(str(updated["phone"])):
+                        payload["verification"] = {**(payload.get("verification") or {}), "phone": False}
+                        payload["verificationStatus"] = "unverified"
                     payload["phone"] = updated.get("phone")
                 if updated.get("city"):
                     payload["city"] = updated.get("city")
@@ -3200,22 +3257,50 @@ def eligible_providers_for_order(
     return sorted(candidates, key=lambda provider: provider["distanceKm"])
 
 
+APPROXIMATE_POINT_DECIMALS = 2  # ~1.1 km north-south: an area, not a doorstep
+
+
+def approximate_point(point: Any) -> Optional[Dict[str, float]]:
+    """Customer location before assignment: rounded area, never the exact pick-up point."""
+    valid = _valid_point(point) if isinstance(point, dict) else None
+    if valid is None:
+        return None
+    return {"lat": round(valid["lat"], APPROXIMATE_POINT_DECIMALS), "lng": round(valid["lng"], APPROXIMATE_POINT_DECIMALS)}
+
+
+def approximate_area_label(location: Any) -> Optional[str]:
+    """Only the locality part of an address ("…, Ужгород" -> "Ужгород")."""
+    text = str(location or "").strip()
+    if not text:
+        return None
+    if "," not in text:
+        return None
+    locality = text.rsplit(",", 1)[-1].strip()
+    if any(character.isdigit() for character in locality):
+        return None
+    return locality or None
+
+
 def _public_offer_payload(offer: Dict[str, Any], order: Dict[str, Any]) -> Dict[str, Any]:
-    customer_coordinates = order.get("customerCoordinates")
-    if not isinstance(customer_coordinates, dict):
-        customer_coordinates = None
+    # Until the partner is assigned, an offer carries the area, service and distance only:
+    # exact point, address and the customer's comment are for the assigned partner.
+    provider = get_provider_profile(str(offer.get("providerId") or "")) or {}
+    origin = _valid_point(provider.get("location"))
+    target = approximate_point(order.get("customerCoordinates"))
+    distance = round(haversine_distance_km(origin, target) * 2) / 2 if origin and target else None
     return {
         **offer,
+        "distanceKm": distance,
         "orderStatus": normalize_order_status(order.get("status")),
         "service": normalize_service(order.get("service")),
         "vehicleState": order.get("vehicleState"),
         "serviceDetails": order.get("serviceDetails"),
-        "approximateLocation": order.get("customerLocation"),
-        "customerComment": order.get("customerComment"),
-        "customerCoordinates": customer_coordinates,
-        "etaMinutes": offer.get("etaMinutes") or max(2, math.ceil(float(offer.get("distanceKm") or 0) * 4)),
-            "etaSource": offer.get("etaSource", "approximate"),
-            "roadDistanceKm": offer.get("roadDistanceKm"),
+        "approximateLocation": approximate_area_label(order.get("customerLocation")),
+        "customerCoordinates": approximate_point(order.get("customerCoordinates")),
+        "locationPrecision": "approximate",
+        "etaMinutes": max(2, math.ceil(distance * 4)) if distance is not None else None,
+        "etaSource": "approximate",
+        "roadDistanceKm": None,
     }
 
 
@@ -3782,6 +3867,9 @@ def _customer_ids_for_order_history(
         return ids
     profile = get_customer_profile(needle, customer_store_path) or {}
     phone_digits = _customer_profile_phone_digits(profile)
+    # Phone equality alone is not identity: only a caller who proved the number may see
+    # history stored under other rows with the same phone.
+    phone_proven = normalize_verification_status(profile.get("verificationStatus"), "unverified") == "verified"
     if not phone_digits or len(phone_digits) != 12:
         # Partner→client soft-patch may leave tg-* without phone; use linked provider phone.
         provider_id = resolve_linked_provider_id(needle, profile)
@@ -3789,7 +3877,8 @@ def _customer_ids_for_order_history(
             provider = get_provider_profile(provider_id)
             if provider:
                 phone_digits = _normalize_ukraine_phone_digits(str(provider.get("phone") or ""))
-    if not phone_digits or len(phone_digits) != 12:
+                phone_proven = phone_proven or is_provider_verified(provider)
+    if not phone_digits or len(phone_digits) != 12 or not phone_proven:
         return ids
     for other in load_customer_profiles(customer_store_path):
         other_id = str(other.get("id") or "").strip()

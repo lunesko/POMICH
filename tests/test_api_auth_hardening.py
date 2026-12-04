@@ -67,6 +67,7 @@ def test_nearby_orders_require_provider_session(monkeypatch, tmp_path) -> None:
     from bot.order_store import update_provider_profile
 
     update_provider_profile("p1", {"name": "p1", "status": "offline", "specialties": ["tow"]})
+    from tests.helpers import eligible_provider
     save_order(
         {
             "id": "PM-OPEN",
@@ -84,6 +85,13 @@ def test_nearby_orders_require_provider_session(monkeypatch, tmp_path) -> None:
         headers={"X-POMICH-Provider-Token": "test-provider-secret-xxxxxxxx"},
         json={"providerId": "p1"},
     ).json()
+    incomplete = client.get(
+        "/api/map/orders/nearby",
+        params={"lat": 48.6208, "lng": 22.2879, "radius_km": 20},
+        headers={"Authorization": f"Bearer {session['accessToken']}"},
+    )
+    assert incomplete.status_code == 403  # live pins only for registered, verified partners
+    eligible_provider("p1")
     response = client.get(
         "/api/map/orders/nearby",
         params={"lat": 48.6208, "lng": 22.2879, "radius_km": 20},

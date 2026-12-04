@@ -2703,7 +2703,7 @@ describe('POMICH role-based flows', () => {
     })
 
     expect(await screen.findByText(/Заявку надіслано/i)).toBeInTheDocument()
-    expect(await screen.findByText('Замовлення #PM-123456')).toBeInTheDocument()
+    expect(await screen.findByText('Заявка #PM-123456')).toBeInTheDocument()
   })
 
   it('opens the admin panel and updates an order status', async () => {

@@ -51,6 +51,7 @@ import { UkrainePlateInput } from "../ui/UkrainePlateInput"
 import { PrimaryButton } from "../ui/PrimaryButton"
 import { ServiceRadiusField } from "../ui/ServiceRadiusField"
 import { VerificationPill } from "../ui/VerificationPill"
+import { orderNumberLabel } from "../../lib/orderNumber"
 
 interface ProviderCabinetProps {
   providerId: string
@@ -901,7 +902,7 @@ export default function ProviderCabinet({
                       >
                         <div className="pomich-cabinet-order-item__body">
                           <div className="pomich-cabinet-order-title">
-                            {getServiceLabel(order.service)} · #{order.id && order.id.length > 14 ? `${order.id.slice(0, 8)}…` : order.id || "—"}
+                            {getServiceLabel(order.service)} · {orderNumberLabel(order.id)}
                           </div>
                           <div className="pomich-cabinet-order-status">{formatCabinetOrderStatus(order.status)}</div>
                           {typeof order.partnerProposedPrice === "number" ? (

@@ -6,8 +6,10 @@ import uuid
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 
 from bot.api_deps import (
+    configured_admin_login_token,
     configured_admin_secret,
     configured_customer_secret,
+    configured_provider_login_token,
     configured_provider_secret,
     find_admin_account,
     find_provider_account,
@@ -58,10 +60,9 @@ def _secrets_match(supplied: str | None, expected: str) -> bool:
 
 @router.post("/auth/admin/session")
 def create_admin_session(response: Response, x_pomich_admin_token: str | None = Header(default=None)) -> dict:
-    secret = configured_admin_secret()
-    if not _secrets_match(x_pomich_admin_token, secret):
+    if not _secrets_match(x_pomich_admin_token, configured_admin_login_token()):
         raise HTTPException(status_code=401, detail="admin_token_invalid")
-    session = issue_browser_login("admin", "admin", secret)
+    session = issue_browser_login("admin", "admin", configured_admin_secret())
     set_browser_session(response, session)
     return session
 
@@ -81,7 +82,7 @@ def create_admin_account_session(payload: dict, response: Response) -> dict:
 @router.post("/auth/provider/session")
 def create_provider_session(payload: dict, response: Response, x_pomich_provider_token: str | None = Header(default=None)) -> dict:
     secret = configured_provider_secret()
-    if not _secrets_match(x_pomich_provider_token, secret):
+    if not _secrets_match(x_pomich_provider_token, configured_provider_login_token()):
         raise HTTPException(status_code=401, detail="provider_token_invalid")
     provider_id = str(payload.get("providerId") or "").strip()
     if not provider_id:
