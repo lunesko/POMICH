@@ -1109,14 +1109,15 @@ function ReviewStep({
 }
 
 function SearchingStep({ orderId, status, order, pickup, destination, cancelError, cancelling, onCancel, onRetryDispatch }: { orderId?: string; status: OrderStatus; order?: OrderResponse; pickup: Point; destination: Point; cancelError?: string; cancelling?: boolean; onCancel: () => void; onRetryDispatch: () => void }) {
+  const noProviders = order?.dispatchState === "NO_PROVIDERS_AVAILABLE"
   const [searchClock, setSearchClock] = useState(Date.now())
   useEffect(() => {
+    if (noProviders) return
     const timer = window.setInterval(() => setSearchClock(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [noProviders])
   const startedAt = Date.parse(order?.createdAt || "")
   const waitingMinutes = Number.isFinite(startedAt) ? Math.max(0, Math.floor((searchClock - startedAt) / 60000)) : undefined
-  const noProviders = order?.dispatchState === "NO_PROVIDERS_AVAILABLE"
   const offers = order?.offers ?? []
   const pendingOffers = offers.filter((offer) => offer.status === "pending").length
   const offersSent = order?.dispatchInfo?.offersSent ?? offers.length
@@ -1129,7 +1130,8 @@ function SearchingStep({ orderId, status, order, pickup, destination, cancelErro
     offers.some((offer) => offer.status === "expired" || offer.status === "declined" || offer.status === "lost")
   const showRetry = noProviders || offersExhausted
   const statusHint =
-    showRetry ? "Поки немає доступних партнерів. Повторіть пошук або повідомте про проблему." : undefined
+    noProviders && offersSent === 0 ? "Поблизу немає доступних партнерів для цієї послуги."
+      : showRetry ? "Жоден партнер поки не прийняв заявку." : undefined
 
   return (
     <RideScreen pickup={pickup} destination={destination} providers={order?.assignedProvider ? [order.assignedProvider] : undefined} mapSubtitle={orderId ? `#${orderId}` : "Очікуємо партнера"}>
@@ -1149,14 +1151,14 @@ function SearchingStep({ orderId, status, order, pickup, destination, cancelErro
         <StatusPill status={status} />
       </div>
 
-      {waitingMinutes !== undefined ? <p role="status">Пошук триває {waitingMinutes} хв. {waitingMinutes >= 3 ? "Пошук затягнувся. Ви можете повідомити про проблему або скасувати заявку." : "Час прийняття заявки залежить від доступності партнерів."}</p> : null}
-      <div className="pomich-radar-container">
+      {!noProviders && waitingMinutes !== undefined ? <p role="status">Пошук триває {waitingMinutes} хв. {waitingMinutes >= 3 ? "Пошук затягнувся. Ви можете повідомити про проблему або скасувати заявку." : "Час прийняття заявки залежить від доступності партнерів."}</p> : null}
+      {!noProviders && <div className="pomich-radar-container" aria-hidden="true">
         <div className="pomich-radar-ring" />
         <div className="pomich-radar-ring" />
         <div className="pomich-radar-ring" />
         <div className="pomich-radar-beam" />
         <div className="pomich-radar-center-icon"><ServiceIcon service="tow" size={30} /></div>
-      </div>
+      </div>}
 
       <div style={{ color: MUTED, fontWeight: 750, lineHeight: 1.4, textAlign: "center" }}>
         {noProviders
@@ -1171,7 +1173,7 @@ function SearchingStep({ orderId, status, order, pickup, destination, cancelErro
       <div style={{ marginTop: 16, display: "grid", gap: 9 }}>
         {[
           { text: "Заявку надіслано в систему", active: true },
-          { text: "Сканування та розсилка партнерам", active: true },
+          { text: "Пропозиції надіслано партнерам", active: offersSent > 0 },
           { text: "Очікування підтвердження ціни", active: !showRetry },
         ].map((item) => (
           <div key={item.text} style={{ background: SURFACE_TONE, borderRadius: 15, border: `1px solid ${BORDER}`, padding: "12px 14px", fontWeight: 850, color: DARK, display: "flex", alignItems: "center", gap: 10 }}>
@@ -1480,6 +1482,7 @@ export default function CustomerFlow({
     return restoredStatus ? normalizeOrderStatus(restoredStatus) : "draft"
   })
   const [geoState, setGeoState] = useState<GeoState>(() => {
+    if (restoredDraft?.manualPickup && restoredDraft.pickup) return "success"
     if (typeof window === "undefined") return "requesting"
     if (readCachedGeoPosition()) return "unavailable"
     if (readRememberedGeoPermission() === "denied") return "permission-denied"
@@ -1488,6 +1491,7 @@ export default function CustomerFlow({
     return "unavailable"
   })
   const [geoMessage, setGeoMessage] = useState(() => {
+    if (restoredDraft?.manualPickup && restoredDraft.pickup) return "Місце подачі обрано на карті."
     if (typeof window === "undefined") return "Визначаємо ваше місцезнаходження…"
     if (readCachedGeoPosition()) return "Місцезнаходження з попереднього сеансу."
     if (readRememberedGeoPermission() === "denied") {
@@ -1816,7 +1820,7 @@ export default function CustomerFlow({
 
   // Reopen with cached coords: quiet refresh only when OS permission is already granted.
   useEffect(() => {
-    if (geoState !== "success") return
+    if (geoState !== "success" || manualPickupRef.current) return
     let cancelled = false
     const requestGen = geoRequestGenRef.current
     void canRequestGeoSilently().then((ok) => {
@@ -1890,7 +1894,7 @@ export default function CustomerFlow({
               watchId = undefined
             }
             // Telegram Mini App: LM/session pin must survive a WebView geolocation deny.
-            if (!isTelegramMiniApp()) {
+            if (!isTelegramMiniApp() && !manualPickupRef.current) {
               writeRememberedGeoPermission("denied")
               setGeoState("permission-denied")
               setGeoMessage(
