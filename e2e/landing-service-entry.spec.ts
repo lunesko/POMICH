@@ -10,7 +10,7 @@ const serviceCards = [
 ] as const
 
 for (const [label, service] of serviceCards) {
-  test(`opens ${label} from the landing and keeps the contact gate`, async ({ page, isMobile }) => {
+  test(`opens ${label} from the landing and starts the pickup draft`, async ({ page, isMobile }) => {
     await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
     let orderWrites = 0
     await page.route("**/*", route => {
@@ -29,8 +29,8 @@ for (const [label, service] of serviceCards) {
       await card.focus()
       await page.keyboard.press("Enter")
     }
-    await expect(page.getByText("Контакт для заявки", { exact: true })).toBeVisible()
-    await expect(page.getByRole("button", { name: "Підтвердити місце", exact: true })).toHaveCount(0)
+    await expect(page.getByText("Контакт для заявки", { exact: true })).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Підтвердити місце", exact: true })).toBeVisible()
     await expect.poll(() => page.evaluate(() => {
       const key = Object.keys(sessionStorage).find((item) => item.startsWith("pomichDraft:"))
       return key ? JSON.parse(sessionStorage.getItem(key)!).selectedService : null
