@@ -82,7 +82,7 @@ const landingFaq = [
   ],
   [
     "Як стати партнером?",
-    "Натисніть «Надаю послуги», зареєструйте профіль і виходьте на лінію — заявки поруч з’являться у кабінеті.",
+    "Натисніть «Стати партнером», зареєструйте профіль і виходьте на лінію — заявки поруч з’являться у кабінеті.",
   ],
 ] as const
 
@@ -581,7 +581,7 @@ export default function LandingPage({
               }}
             >
               <LandingButton theme={theme} compact={layoutCompact} className="landing-hero-cta-primary" onClick={() => onSelect("customer")}>Потрібна допомога</LandingButton>
-              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" className="landing-hero-cta-secondary" onClick={() => onSelect("provider")}>Надаю послуги</LandingButton>
+              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" className="landing-hero-cta-secondary" onClick={() => onSelect("provider")}>Стати партнером</LandingButton>
             </div>
           </div>
         </section>
@@ -760,7 +760,7 @@ export default function LandingPage({
             </a>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <LandingButton theme={theme} compact={layoutCompact} onClick={() => onSelect("customer")}>Потрібна допомога</LandingButton>
-              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" onClick={() => onSelect("provider")}>Надаю послуги</LandingButton>
+              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" onClick={() => onSelect("provider")}>Стати партнером</LandingButton>
             </div>
           </div>
         </section>

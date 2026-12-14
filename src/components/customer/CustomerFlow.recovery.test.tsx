@@ -38,29 +38,22 @@ beforeEach(() => {
 })
 
 describe("customer failure recovery", () => {
-  it("requires verification before the pickup step and resumes the selected service after confirmation", async () => {
+  it("collects pickup and breakdown details before asking for a verified contact", async () => {
     session.mockResolvedValue({ customerId: verifiedProfile.id, token: "test-token", profile: { ...verifiedProfile, verificationStatus: "pending" } })
     vi.mocked(confirmCustomerVerificationCode).mockResolvedValue({ ok: true, profile: verifiedProfile })
-    render(<CustomerFlow />)
-    fireEvent.click((await screen.findAllByRole("button", { name: /Не заводиться/ }))[0]!)
+    render(<CustomerFlow initialService="battery" />)
+    fireEvent.click(await screen.findByRole("button", { name: "Pick manual" }))
+    fireEvent.click(screen.getByRole("button", { name: "Підтвердити місце" }))
+    fireEvent.click(await screen.findByRole("radio", { name: /Стартер мовчить/ }))
+    fireEvent.click(screen.getByRole("radio", { name: /Запустити від іншого АКБ/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Далі" }))
     expect(await screen.findByText("Контакт для заявки")).toBeVisible()
-    expect(screen.queryByText("Де ви зараз?")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Надіслати заявку" })).not.toBeInTheDocument()
     fireEvent.change(await screen.findByPlaceholderText("6 цифр"), { target: { value: "123456" } })
     fireEvent.click(screen.getByRole("button", { name: "Підтвердити" }))
-    expect(await screen.findByRole("button", { name: "Підтвердити місце" })).toBeVisible()
-    expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("battery")
-  })
-
-  it("gates a landing service intent on contact verification", async () => {
-    session.mockResolvedValue({ customerId: verifiedProfile.id, token: "test-token", profile: { ...verifiedProfile, verificationStatus: "pending" } })
-    vi.mocked(confirmCustomerVerificationCode).mockResolvedValue({ ok: true, profile: verifiedProfile })
-    render(<CustomerFlow initialService="lockout" />)
-    expect(await screen.findByText("Контакт для заявки")).toBeVisible()
-    expect(screen.queryByRole("button", { name: "Підтвердити місце" })).not.toBeInTheDocument()
-    fireEvent.change(await screen.findByPlaceholderText("6 цифр"), { target: { value: "123456" } })
-    fireEvent.click(screen.getByRole("button", { name: "Підтвердити" }))
-    expect(await screen.findByRole("button", { name: "Підтвердити місце" })).toBeVisible()
-    expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("lockout")
+    expect(await screen.findByText("Перевірте заявку")).toBeVisible()
+    expect(screen.getByText("Стартер мовчить")).toBeVisible()
+    expect(screen.getByTestId("pickup")).toHaveTextContent("48.65,22.3")
   })
 
   it("preserves a draft in progress when coming from a different landing service", async () => {
