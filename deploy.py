@@ -10,6 +10,28 @@ import time
 import paramiko
 from pathlib import Path
 
+
+def _password_hash(password: str) -> str:
+    """Argon2id PHC string for account configs; never write plaintext passwords to .env.
+
+    Docker Compose interpolates $VAR in env files, so every $ is escaped as $$.
+    """
+    from argon2 import PasswordHasher
+
+    return PasswordHasher().hash(password).replace("$", "$$")
+
+
+def _remember_bootstrap_passwords(**passwords: str) -> None:
+    """Generated passwords are stored only as hashes on the server; keep a local 0600 copy."""
+    import json
+    from pathlib import Path
+
+    target = Path(__file__).resolve().parents[2 if "scripts" in Path(__file__).parts else 0] / "secrets" / "bootstrap-credentials.local.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(passwords, indent=2), encoding="utf-8")
+    target.chmod(0o600)
+    print(f"  Bootstrap passwords saved to {target} (gitignored). Rotate after first login.")
+
 def load_env_deploy():
     env_file = Path(__file__).parent / ".env.deploy"
     if env_file.exists():
@@ -158,11 +180,15 @@ def create_env_production(ssh):
     print("  WARNING: creating .env.production with freshly generated secrets — rotate admin/provider account passwords after first login")
     admin_token = os.environ.get("POMICH_ADMIN_TOKEN") or _generate_bootstrap_secret()
     provider_token = os.environ.get("POMICH_PROVIDER_TOKEN") or _generate_bootstrap_secret()
+    admin_session_secret = os.environ.get("POMICH_ADMIN_SESSION_SECRET") or _generate_bootstrap_secret()
+    provider_session_secret = os.environ.get("POMICH_PROVIDER_SESSION_SECRET") or _generate_bootstrap_secret()
     session_secret = os.environ.get("POMICH_CUSTOMER_SESSION_SECRET") or _generate_bootstrap_secret()
     db_password = os.environ.get("POSTGRES_PASSWORD") or _generate_bootstrap_secret(24)
     encryption_key = os.environ.get("POMICH_ENCRYPTION_KEY") or _generate_fernet_key()
     admin_password = os.environ.get("POMICH_BOOTSTRAP_ADMIN_PASSWORD") or _generate_bootstrap_secret(18)
     provider_password = os.environ.get("POMICH_BOOTSTRAP_PROVIDER_PASSWORD") or _generate_bootstrap_secret(18)
+    if not os.environ.get("POMICH_BOOTSTRAP_ADMIN_PASSWORD") or not os.environ.get("POMICH_BOOTSTRAP_PROVIDER_PASSWORD"):
+        _remember_bootstrap_passwords(dispatcher=admin_password, oleksandr=provider_password)
     env_content = f"""VITE_APP_NAME=POMICH
 VITE_APP_ENV=production
 VITE_APP_VERSION=0.1.0
@@ -171,10 +197,12 @@ POMICH_ALLOW_HTTP_PILOT=true
 POMICH_CORS_ORIGINS={WEB_APP_BASE}
 POMICH_ADMIN_TOKEN={admin_token}
 POMICH_PROVIDER_TOKEN={provider_token}
+POMICH_ADMIN_SESSION_SECRET={admin_session_secret}
+POMICH_PROVIDER_SESSION_SECRET={provider_session_secret}
 POMICH_CUSTOMER_SESSION_SECRET={session_secret}
 POMICH_ENCRYPTION_KEY={encryption_key}
-POMICH_ADMIN_ACCOUNTS=[{{"username":"dispatcher","password":"{admin_password}"}}]
-POMICH_PROVIDER_ACCOUNTS=[{{"providerId":"provider-oleksandr","username":"oleksandr","password":"{provider_password}"}}]
+POMICH_ADMIN_ACCOUNTS=[{{"username":"dispatcher","passwordHash":"{_password_hash(admin_password)}"}}]
+POMICH_PROVIDER_ACCOUNTS=[{{"providerId":"provider-oleksandr","username":"oleksandr","passwordHash":"{_password_hash(provider_password)}"}}]
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_MODE=polling
 WEB_APP_URL={WEB_APP_BASE}/

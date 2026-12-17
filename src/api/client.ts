@@ -30,6 +30,8 @@ const providerErrorMessages: Record<string, string> = {
   telegram_unavailable: 'Telegram недоступний. Спробуйте email.',
   telegram_not_linked:
     'Відкрийте @pomich_ua_bot або @pomich_help_bot, надішліть /start. Код прийде в той самий бот — це підтвердження телефону, не нова реєстрація.',
+  telegram_contact_required:
+    'Відкрийте @pomich_ua_bot, надішліть /phone і натисніть «Поділитися номером». Номер має збігатися з введеним. Потім натисніть «Надіслати код» ще раз.',
   email_missing: 'Введіть email для підтвердження.',
   invalid_phone: 'Невірний номер телефону.',
   customer_not_found: 'Акаунт з цим номером не знайдено. Зареєструйтеся або перевірте номер.',

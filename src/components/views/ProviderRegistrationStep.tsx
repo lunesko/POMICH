@@ -170,7 +170,7 @@ export function ProviderRegistrationStep({
               <div style={{ fontWeight: 950, color: "var(--pomich-text)" }}>Ваші послуги</div>
               <div className="pomich-header-subtitle">{form.specialties.length} обрано</div>
             </div>
-            <div style={{ background: form.specialties.length > 0 ? SELECTED : "var(--pomich-warn-bg)", color: form.specialties.length > 0 ? BRAND : "var(--pomich-warn-text)", borderRadius: 999, padding: "7px 10px", fontSize: 12, fontWeight: 950 }}>
+            <div style={{ background: form.specialties.length > 0 ? SELECTED : "var(--pomich-warn-bg)", color: form.specialties.length > 0 ? "var(--pomich-accent-strong)" : "var(--pomich-warn-text)", borderRadius: 999, padding: "7px 10px", fontSize: 12, fontWeight: 950 }}>
               {form.specialties.length > 0 ? "Готово" : "Оберіть"}
             </div>
           </div>

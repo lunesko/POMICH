@@ -79,7 +79,7 @@ export function IncomingOfferStep({
             </div>
           ) : null}
           <PrimaryButton
-            label="ПРИЙНЯТИ З ЦІНОЮ"
+            label="Прийняти з ціною"
             loadingLabel="Приймаємо…"
             loading={saving}
             onClick={handleAcceptClick}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Header, HTTPException
 
+from bot.api_deps import is_production_runtime
 from bot.api_deps import require_telegram_webhook_secret, verify_init_data_or_raise
 from bot.order_store import get_telegram_session, upsert_telegram_customer_profile
 from bot.telegram_bot import handle_update
@@ -30,7 +31,12 @@ def telegram_session(
     x_pomich_telegram_bot: str | None = Header(default=None),
 ) -> dict:
     verified = verify_init_data_or_raise(x_telegram_init_data, x_pomich_telegram_bot)
+    if verified is None and is_production_runtime():
+        raise HTTPException(status_code=403, detail="telegram_auth_not_configured")
     user = (verified or {}).get("user") or {}
+    if verified is not None and not user.get("id"):
+        # Signed initData without a user proves nothing about this chat.
+        raise HTTPException(status_code=401, detail="telegram_user_missing")
     if user.get("id") and str(user.get("id")) != str(chat_id):
         raise HTTPException(status_code=401, detail="telegram_user_mismatch")
 

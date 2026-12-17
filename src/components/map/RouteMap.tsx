@@ -1603,7 +1603,7 @@ export function RouteMap({
           <Marker
             position={toTuple(pickup)}
             icon={pickupIcon}
-            title={locationPickMode ? "Оберіть місце подачі" : "Місце подачі"}
+            title={locationPickMode ? "Точка виклику — перетягніть, щоб уточнити" : "Точка виклику"}
             draggable={locationPickMode}
             eventHandlers={
               locationPickMode
@@ -1660,7 +1660,7 @@ export function RouteMap({
                   key={item.id}
                   position={toTuple(point)}
                   icon={liveProviderIcon}
-                  title={`Партнер · ${item.name}`}
+                  title="Партнер поруч"
                   eventHandlers={
                     onProviderSelect
                       ? {
@@ -1703,7 +1703,7 @@ export function RouteMap({
                   key={pin.offerId ?? pin.id}
                   position={toTuple(point)}
                   icon={requestIcon}
-                  title={`Заявка · ${getProviderCapabilityLabel(pin.service)}`}
+                  title="Нова заявка"
                   zIndexOffset={1200}
                   eventHandlers={{
                     click: () => {
@@ -1787,7 +1787,7 @@ export function RouteMap({
 
         {!directoryOnly && providerPosition ? (
 
-          <Marker position={toTuple(providerPosition)} icon={partnerIcon} title="Партнер · у дорозі">
+          <Marker position={toTuple(providerPosition)} icon={partnerIcon} title="Партнер">
 
             <Popup>
               {(providers ?? []).find(
