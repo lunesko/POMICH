@@ -34,9 +34,10 @@ COPY data/settlements.json ./data/settlements.json
 COPY public/geo ./public/geo
 RUN mkdir -p /app/data
 RUN sed -i 's/\r$//' ./start.sh && chmod +x ./start.sh
-# Patch known HIGH CVEs in the Debian 13.7 runtime (apt, zlib1g, libzstd1) before dropping root.
+# Apply security updates to affected runtime packages before dropping root.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg7.0 zlib1g libzstd1 \
+        libc-bin libc6 libssl3t64 openssl openssl-provider-legacy \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --gid 10001 pomich && useradd --uid 10001 --gid 10001 --no-create-home pomich \
     && chown -R pomich:pomich /app/data
