@@ -459,7 +459,7 @@ describe('POMICH role-based flows', () => {
     renderApp()
     await user.click(await screen.findByRole('button', { name: /^Увійти$/i }))
 
-    expect(await screen.findByRole('link', { name: '@pomich_ua_bot' })).toHaveAttribute('href', 'https://t.me/pomich_ua_bot')
+    expect(await screen.findByRole('link', { name: '@pomich_ua_bot' })).toHaveAttribute('href', 'https://t.me/pomich_ua_bot?start=phone')
     expect(screen.queryByText('Реєстрація клієнта')).not.toBeInTheDocument()
   })
 
@@ -509,7 +509,7 @@ describe('POMICH role-based flows', () => {
     renderApp()
     await user.click(await screen.findByRole('button', { name: /^Увійти$/i }))
 
-    expect(await screen.findByRole('link', { name: '@pomich_ua_bot' })).toHaveAttribute('href', 'https://t.me/pomich_ua_bot')
+    expect(await screen.findByRole('link', { name: '@pomich_ua_bot' })).toHaveAttribute('href', 'https://t.me/pomich_ua_bot?start=phone')
     expect(screen.queryByText('Реєстрація клієнта')).not.toBeInTheDocument()
   })
 
@@ -1636,7 +1636,7 @@ describe('POMICH role-based flows', () => {
     // Landing «Партнер» must open phone login (not blank registration).
     await user.click(screen.getAllByRole('button', { name: /Стати партнером/i })[0])
     expect(await screen.findByText('Увійти')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '@pomich_help_bot' })).toHaveAttribute('href', 'https://t.me/pomich_help_bot')
+    expect(screen.getByRole('link', { name: '@pomich_help_bot' })).toHaveAttribute('href', 'https://t.me/pomich_help_bot?start=phone')
     expect(screen.queryByText(/Реєстрація партнера/i)).not.toBeInTheDocument()
 
     const phoneInput = document.querySelector('input[type="tel"]') as HTMLInputElement

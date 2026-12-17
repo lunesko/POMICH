@@ -262,6 +262,17 @@ def _telegram_chat_id_for_customer(
         return str(identity.get("telegramUserId"))
     lookup_phone = str(phone or profile.get("phone") or "").strip()
     if lookup_phone:
+        if telegram_contact_required():
+            from bot.order_store import load_customer_profiles
+
+            digits = _normalize_ukraine_phone_digits(lookup_phone)
+            matches = {
+                row["id"][3:] for row in load_customer_profiles(customer_store_path)
+                if str(row.get("id") or "").startswith("tg-")
+                and digits and _normalize_ukraine_phone_digits(str(row.get("telegramContactPhone") or "")) == digits
+            }
+            if matches:
+                return next(iter(matches)) if len(matches) == 1 else None
         return find_telegram_user_id_by_phone(lookup_phone, customer_store_path)
     return None
 

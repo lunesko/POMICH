@@ -99,3 +99,19 @@ def test_phone_deep_link_requests_contact(otp_env):
     update = {"message": {"chat": {"id": 501}, "from": {"id": 501}, "text": "/start phone"}}
     assert handle_update(update, bot, bot_kind="customer")["type"] == "contact_request"
     assert bot.sent[-1][2]["reply_markup"]["keyboard"][0][0]["request_contact"]
+
+
+def test_guest_can_receive_code_after_sharing_contact_without_typing_in_bot(otp_env):
+    handle_update(_contact_update(506, 506, "380671234506"), _Bot(), bot_kind="customer")
+    order_store.update_customer_profile("guest-web-506", {"name": "Guest", "phone": "+380671234506"})
+    response = otp_verification.send_customer_verification_code("guest-web-506", "telegram")
+    assert response["sent"] is True
+    assert otp_env == ["506"]
+
+
+def test_chat_uses_authenticated_username_not_provider_input(otp_env):
+    order_store.save_providers([{"id": "provider-tg-507", "telegram": "@unrelated_user"}])
+    order = {"assignedProviderId": "provider-tg-507", "status": "accepted"}
+    assert not order_store.enrich_order_for_client(order)["assignedProvider"].get("telegram")
+    order_store.upsert_telegram_customer_profile({"id": 507, "username": "real_partner"}, bot_kind="provider")
+    assert order_store.enrich_order_for_client(order)["assignedProvider"]["telegram"] == "real_partner"

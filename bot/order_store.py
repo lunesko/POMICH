@@ -621,6 +621,18 @@ def save_order(order: Dict[str, Any], store_path: Optional[Path] = None, *, inse
         return {key: value for key, value in payload.items() if key != "_creationRequest"}
 
 
+def _provider_chat_username(provider_id: str, provider_store_path: Optional[Path] = None) -> Optional[str]:
+    """Only use the Telegram identity supplied by the bot or verified Mini App session."""
+    user_id = resolve_provider_telegram_user_id(provider_id, provider_store_path)
+    if not user_id or not user_id.isdigit():
+        return None
+    account = get_customer_profile(f"tg-{user_id}") or {}
+    identity = account.get("customerIdentity") or {}
+    if identity.get("type") == "telegram" and str(identity.get("telegramUserId")) == user_id:
+        return identity.get("username")
+    return None
+
+
 def resolve_provider_telegram_user_id(provider_id: str, provider_store_path: Optional[Path] = None, customer_store_path: Optional[Path] = None) -> Optional[str]:
     normalized_provider_id = str(provider_id or "").strip()
     if not normalized_provider_id:
@@ -710,6 +722,7 @@ def enrich_order_for_client(
 
     provider_id = str(payload.get("assignedProviderId") or payload.get("partnerId") or "").strip()
     assigned_provider = dict(payload.get("assignedProvider")) if isinstance(payload.get("assignedProvider"), dict) else {}
+    assigned_provider.pop("telegram", None)  # never reuse a manually entered or stale chat target
     terminal_status = str(payload.get("status") or "").strip() in {"completed", "cancelled"}
 
     if provider_id:
@@ -736,7 +749,7 @@ def enrich_order_for_client(
                 "vehicle": provider.get("vehicle") or assigned_provider.get("vehicle"),
                 "plate": provider.get("plate") or assigned_provider.get("plate"),
                 "phone": provider.get("phone") or assigned_provider.get("phone"),
-                "telegram": provider.get("telegram") or assigned_provider.get("telegram"),
+                "telegram": _provider_chat_username(provider_id, provider_store_path),
                 "location": location,
                 "verificationStatus": provider.get("verificationStatus") or assigned_provider.get("verificationStatus"),
                 "trustedBadges": provider.get("trustedBadges") or assigned_provider.get("trustedBadges"),
@@ -3645,7 +3658,7 @@ def accept_offer(
             "vehicle": provider.get("vehicle"),
             "plate": provider.get("plate"),
             "phone": provider.get("phone"),
-            "telegram": provider.get("telegram"),
+            "telegram": _provider_chat_username(provider_id, provider_store_path),
             "location": provider.get("location"),
             "verificationStatus": provider.get("verificationStatus"),
             "trustedBadges": provider.get("trustedBadges"),

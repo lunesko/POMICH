@@ -1642,7 +1642,7 @@ def sql_accept_offer(
             "vehicle": provider.get("vehicle"),
             "plate": provider.get("plate"),
             "phone": provider.get("phone"),
-            "telegram": provider.get("telegram"),
+            "telegram": None,  # resolved from the linked Telegram identity on read
             "location": provider.get("location"),
             "verificationStatus": provider.get("verificationStatus"),
             "trustedBadges": provider.get("trustedBadges"),
