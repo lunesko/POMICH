@@ -1,5 +1,6 @@
+import { createStore, useStore } from "zustand"
 import { persistActiveAppRole, clearActiveAppRole } from "../lib/appRole"
-import { useEffect, useMemo, useReducer, useRef, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useMemo, useState, useRef, type Dispatch, type SetStateAction } from 'react'
 import type { Role } from '../lib/constants'
 import type { PomichEntryScreen } from '../telegram'
 
@@ -29,10 +30,13 @@ function screenKey(state: AppNavigationState): string {
     state.cabinetFocus, state.providerEntryScreen, state.loginMode, state.forceRolePicker])
 }
 
-/** One navigation reducer; history stores screen state, never account credentials. */
+/** One store per mounted application; history stores screen state, never account credentials. */
 export function useAppNavigation(initial: InitialState): AppNavigationState & Setters {
-  const [state, dispatch] = useReducer((current: AppNavigationState, update: (state: AppNavigationState) => AppNavigationState) => update(current), initial,
-    seed => Object.fromEntries(Object.entries(seed).map(([key, value]) => [key, typeof value === 'function' ? value() : value])) as unknown as AppNavigationState)
+  const [store] = useState(() => createStore<AppNavigationState>(() =>
+    Object.fromEntries(Object.entries(initial).map(([key, value]) =>
+      [key, typeof value === 'function' ? value() : value])) as unknown as AppNavigationState))
+  const state = useStore(store)
+  const dispatch = store.setState
   const restoring = useRef(false)
   const lastScreen = useRef<string | undefined>(undefined)
   const setters = useMemo(() => Object.fromEntries(Object.keys(initial).map(key => [

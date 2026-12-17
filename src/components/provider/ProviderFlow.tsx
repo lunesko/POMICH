@@ -1,66 +1,11 @@
-import ServiceIcon from "../ui/ServiceIcon"
-import { openTelegramContact, telegramContactUrl } from "../../lib/telegramContact"
-import { StatusPill } from "../ui/StatusPill"
-import { SecondaryButton } from "../ui/SecondaryButton"
-import { PrimaryButton } from "../ui/PrimaryButton"
-import Icon from "../ui/Icon"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-
-import {
-  acceptProviderOffer,
-  createProviderAccountSession,
-  createProviderSession,
-  createSelfProviderSession,
-  restoreBrowserSession,
-  declineProviderOffer,
-  getCustomerProfile,
-  getOrder,
-  getProviderOffers,
-  getProviderOrders,
-  getProviderProfile,
-  getNearbyMapOrders,
-  messageFromFetchError,
-  retryDispatch,
-  setUserPreferredRole,
-  submitOrderReview,
-  updateProviderOrderStatus,
-  updateProviderPresence,
-  updateProviderProfile,
-  ApiRequestError,
-  type AuthSession,
-  type CustomerProfile,
-  type DispatchOffer,
-  type MapRequestPin,
-  type OrderResponse,
-  type ProviderAvailability,
-} from "../../api/client"
+import { acceptProviderOffer, createProviderAccountSession, createProviderSession, createSelfProviderSession, restoreBrowserSession, declineProviderOffer, getCustomerProfile, getOrder, getProviderOffers, getProviderOrders, getProviderProfile, getNearbyMapOrders, messageFromFetchError, retryDispatch, setUserPreferredRole, submitOrderReview, updateProviderOrderStatus, updateProviderPresence, updateProviderProfile, ApiRequestError, type AuthSession, type CustomerProfile, type DispatchOffer, type MapRequestPin, type OrderResponse, type ProviderAvailability } from "../../api/client"
 import { isWithinUkraineServiceArea } from "../../lib/pomichDomain"
-import LazyRouteMap from "../map/LazyRouteMap"
 import { RideScreen } from "../layout/RideScreen"
-import {
-  DEFAULT_SERVICE_RADIUS_KM,
-  PROVIDER_START,
-  services,
-  partnerRegistrationServices,
-  getActiveProviderId,
-  getProviderCapabilityLabel,
-  toServiceKeys,
-  composePartnerVehicle,
-  emptyPartnerRegistrationForm,
-  hydratePartnerVehicleFromProfile,
-  isProviderPhoneVerified,
-  partnerVehicleSelectionIsComplete,
-  providerPoint,
-  resolvePartnerVehicleMake,
-  getServiceLabel,
-  orderStatusLabels,
-  type PartnerRegistrationForm,
-  type Point,
-  type OrderStatus,
-} from "../../lib/constants"
+import { DEFAULT_SERVICE_RADIUS_KM, PROVIDER_START, services, getActiveProviderId, toServiceKeys, composePartnerVehicle, emptyPartnerRegistrationForm, hydratePartnerVehicleFromProfile, isProviderPhoneVerified, partnerVehicleSelectionIsComplete, resolvePartnerVehicleMake, type PartnerRegistrationForm, type Point } from "../../lib/constants"
 import { readBootstrapProfile, resolveProviderIdForCustomer, storeLinkedProviderId } from "../../lib/userAccount"
 import { readCachedProviderProfile, writeCachedProviderProfile } from "../../lib/providerProfileCache"
-import { clearActiveOrder, isActiveOrderStatus, persistActiveOrder, pickLatestActiveOrder, readActiveOrder } from "../../lib/customerSession"
+import { clearActiveOrder, persistActiveOrder, pickLatestActiveOrder, readActiveOrder } from "../../lib/customerSession"
 import { clearPendingPartnerReview, persistPendingPartnerReview, readPendingPartnerReview } from "../../lib/appRole"
 import { canRequestGeoSilently, isTelegramMiniApp, readCachedGeoPosition, requestCurrentPosition, resolveGroundSpeedMps, shouldAcceptGeoUpdate, smoothSpeedMps, writeCachedGeoPosition } from "../../lib/mapGeo"
 import { validateUkraineMobilePhone } from "../../lib/ukrainePhone"
@@ -69,177 +14,31 @@ import { isPartnerProfileComplete } from "../../lib/partnerProfileComplete"
 import { validatePersonName } from "../../lib/personName"
 import { canonicalServiceCity, validateServiceCity } from "../../lib/ukraineCities"
 import { writeCityUserPicked, writePreferredCity } from "../../lib/preferredCity"
-import { PhoneInput } from "../ui/PhoneInput"
-import { UkrainePlateInput } from "../ui/UkrainePlateInput"
 import { OtpVerificationPanel } from "../ui/OtpVerificationPanel"
-import { CitySelect } from "../ui/CitySelect"
-import { FieldError } from "../ui/FieldError"
-import {
-  authSessionStorageKey,
-  isAuthSessionToken,
-  readAuthSessionSubject,
-  readPersistedCustomerId,
-  readStoredAuthSession,
-  readStoredCustomerAuthSession,
-  storeAuthSession,
-} from "../../lib/auth"
+import { authSessionStorageKey, isAuthSessionToken, readAuthSessionSubject, readPersistedCustomerId, readStoredAuthSession, readStoredCustomerAuthSession, storeAuthSession } from "../../lib/auth"
 import { isCustomerVerified } from "../../lib/customerProfile"
 import { OrderFinalStep } from "../customer/OrderTerminalStep"
 import { PresenceToast, presenceErrorMessage } from "../ui/DutyStatusToggle"
 import PartnerDutyPanel from "./PartnerDutyPanel"
 import { OrderRequestSheet } from "./OrderRequestSheet"
 import { IncomingOfferStep } from "./IncomingOfferStep"
-import { filterActiveMapRequestPins, filterActiveOffers, filterVisibleOffers, formatCountdown, acceptedIdleSecondsLeft, isOfferActive, isPresentableOffer, mergeRequestPins, offerActionErrorMessage, offerSecondsLeft, parseOfferPrice, pinFromOffer, readPersistedOfferDismissals, writePersistedOfferDismissals } from "../../lib/dispatchOffer"
-import { subscribeOrderEvents, subscribeProviderEvents } from "../../lib/realtime"
+import { filterActiveMapRequestPins, filterActiveOffers, filterVisibleOffers, isPresentableOffer, mergeRequestPins, offerActionErrorMessage, offerSecondsLeft, parseOfferPrice, pinFromOffer, readPersistedOfferDismissals, writePersistedOfferDismissals } from "../../lib/dispatchOffer"
+import { subscribeProviderEvents } from "../../lib/realtime"
 import { getTelegramContext } from "../../telegram"
 import { useScreenWakeLock } from "../../hooks/useScreenWakeLock"
-import {
-  alertPartnerNewRequest,
-  diffNewIds,
-  ensurePartnerAlertPermission,
-} from "../../lib/partnerDutyAlerts"
-import FormContainer, { FormFooterBar, FormHeader } from "../layout/FormContainer"
+import { alertPartnerNewRequest, diffNewIds, ensurePartnerAlertPermission } from "../../lib/partnerDutyAlerts"
+import FormContainer from "../layout/FormContainer"
 import { AccountLoginStep } from "../views/AccountLoginStep"
 import { ProviderRegistrationStep } from "../views/ProviderRegistrationStep"
-import { ServiceRadiusField } from "../ui/ServiceRadiusField"
-import { PartnerVehicleFields } from "./PartnerVehicleFields"
 import { normalizeOrderStatus } from "../../lib/orderStatus"
 import type { ServiceKey } from "../../lib/pomichDomain"
 import type { MapTileTheme } from "../../lib/theme"
 import { useConfirmDialog } from "../ui/ConfirmDialog"
-import { orderNumberLabel } from "../../lib/orderNumber"
+import { providerStatusConfirmations, resolveSessionProviderId, ScreenLayout, Header } from "./ProviderFlowUi"
 
-const providerStatusConfirmations = {
-  en_route: { title: "Виїжджаєте до клієнта?", description: "Клієнт побачить, що ви вже в дорозі.", confirmLabel: "Виїжджаю" },
-  arrived: { title: "Ви вже на місці?", description: "Клієнт побачить, що ви прибули за адресою заявки.", confirmLabel: "Я на місці" },
-  in_progress: { title: "Почати роботу?", description: "Клієнт побачить, що ви розпочали роботу.", confirmLabel: "Почати роботу" },
-  completed: { title: "Завершити замовлення?", description: "Підтвердьте, що допомогу надано. Після завершення відновити замовлення неможливо.", confirmLabel: "Завершити замовлення" },
-  cancelled: { title: "Скасувати заявку?", description: "Клієнт одразу побачить скасування та отримає сповіщення.", confirmLabel: "Скасувати заявку", cancelLabel: "Продовжити роботу", danger: true },
-} as const
-
-function SheetHeading({ title, subtitle }: { title: string; subtitle?: string }) {
-  return (
-    <div>
-      <div style={{ fontSize: 22, fontWeight: 950, color: DARK, letterSpacing: "-0.03em" }}>{title}</div>
-      {subtitle ? <div style={{ marginTop: 6, color: MUTED, fontWeight: 700, fontSize: 13, lineHeight: 1.35 }}>{subtitle}</div> : null}
-    </div>
-  )
-}
-
-const BRAND = "var(--pomich-brand)"
-const DARK = "var(--pomich-text)"
-const BG = "var(--pomich-bg)"
-const BORDER = "var(--pomich-border)"
-const MUTED = "var(--pomich-muted)"
-const SUBTLE = "var(--pomich-subtle)"
-const CARD = "var(--pomich-card-bg)"
-const SELECTED = "var(--pomich-selected-bg)"
-const SURFACE_TONE = "var(--pomich-service-tone-default)"
-const GHOST = "var(--pomich-ghost-bg)"
-
-function resolveSessionProviderId(session: { providerId?: string; subjectId?: string }, fallback: string) {
-  return String(session.providerId || session.subjectId || fallback).trim() || fallback
-}
-
-function Timeline({ status }: { status: OrderStatus }) {
-  const steps: Array<{ status: OrderStatus; label: string }> = [
-    { status: "searching", label: "Пошук" },
-    { status: "accepted", label: "Ціна" },
-    { status: "price_confirmed", label: "Підтверджено" },
-    { status: "en_route", label: "У дорозі" },
-    { status: "arrived", label: "На місці" },
-    { status: "in_progress", label: "Робота" },
-    { status: "completed", label: "Готово" },
-  ]
-  const currentIndex = status === "cancelled" ? -1 : Math.max(0, steps.findIndex((step) => step.status === status))
-
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: `repeat(${steps.length}, 1fr)`, gap: 6 }}>
-      {steps.map((step, index) => {
-        const active = index <= currentIndex
-        return (
-          <div key={step.status} style={{ minWidth: 0 }}>
-            <div style={{ height: 5, borderRadius: 999, background: active ? BRAND : BORDER }} />
-            <div style={{ marginTop: 5, fontSize: 11, color: active ? DARK : MUTED, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function CustomerOrderCard({ order }: { order?: OrderResponse }) {
-  const price = order?.partnerProposedPrice
-  return (
-    <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 18, padding: 14, display: "grid", gap: 8 }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <div style={{ width: 48, height: 48, borderRadius: 14, background: SELECTED, display: "flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
-          <ServiceIcon service={order?.service} size={30} />
-        </div>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 900, color: DARK }}>{order?.customerName?.trim() || "Клієнт"}</div>
-          <div style={{ fontSize: 13, color: MUTED, marginTop: 2, fontWeight: 700 }}>
-            {[getServiceLabel(order?.service), typeof price === "number" ? `${price} ₴` : null].filter(Boolean).join(" · ")}
-          </div>
-        </div>
-      </div>
-      <div style={{ fontSize: 13, color: MUTED, fontWeight: 700, overflowWrap: "anywhere" }}>
-        Адреса: {order?.customerLocation?.trim() || "не вказано — орієнтуйтеся на точку на карті"}
-      </div>
-      {order?.customerComment?.trim() ? (
-        <div style={{ fontSize: 13, color: MUTED, fontWeight: 700, overflowWrap: "anywhere" }}>Коментар: {order.customerComment.trim()}</div>
-      ) : null}
-      <CustomerContact order={order} />
-    </div>
-  )
-}
-
-function CustomerContact({ order }: { order?: OrderResponse }) {
-  const identity = order?.customerIdentity
-  const url = identity?.type === "telegram" ? telegramContactUrl(identity.username) : undefined
-  return url ? <SecondaryButton label="Чат із клієнтом" onClick={() => openTelegramContact(url)} /> : null
-}
-
-function ScreenLayout({ children, footer, className = "" }: { children: React.ReactNode; footer?: React.ReactNode; className?: string }) {
-  return (
-    <div className={`pomich-themed-shell pomich-screen-layout ${className}`.trim()} style={{ width: "100%", maxWidth: "100%", minWidth: 0, height: "100%", minHeight: "100%", display: "flex", flexDirection: "column", overflowX: "hidden" }}>
-      <div className="pomich-screen-layout__content" style={{ flex: 1, minWidth: 0, overflow: "auto", overflowX: "hidden" }}>{children}</div>
-      {footer ? <FormFooterBar>{footer}</FormFooterBar> : null}
-    </div>
-  )
-}
-
-function Header({
-  title,
-  subtitle,
-  onBack,
-  status,
-  showThemeToggle: _showThemeToggle,
-  compactToggle: _compactToggle,
-}: {
-  title: string
-  subtitle?: string
-  onBack?: () => void
-  status?: OrderStatus
-  showThemeToggle?: boolean
-  compactToggle?: boolean
-}) {
-  return (
-    <FormHeader>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-          {onBack ? <button type="button" aria-label="Назад" onClick={onBack} className="pomich-back-btn"><Icon name="arrow-left" /></button> : null}
-          <div style={{ minWidth: 0 }}>
-            <div className="pomich-header-title">{title}</div>
-            {subtitle ? <div className="pomich-header-subtitle">{subtitle}</div> : null}
-          </div>
-        </div>
-        {status ? <StatusPill status={status} /> : null}
-      </div>
-    </FormHeader>
-  )
-}
-
+import AwaitingPriceStep from "./AwaitingPriceStep"
+import ArrivedWorkStep from "./ArrivedWorkStep"
+import NavigationStep from "./NavigationStep"
 
 export default function ProviderFlow({
   providerToken,
@@ -2203,157 +2002,40 @@ export default function ProviderFlow({
   }
 
   if (step === "awaiting_price") {
-    const proposed = activeOrder?.partnerProposedPrice
-    const idleSecondsLeft = acceptedIdleSecondsLeft(activeOrder, offerClock)
     return (
-      <ScreenLayout
-        footer={
-          <SecondaryButton
-            label={orderAdvancing ? "Скасовуємо…" : "Скасувати заявку"}
-            danger
-            disabled={orderAdvancing}
-            onClick={() => {
-              void advanceProviderOrder("cancelled")
-            }}
-          />
-        }
-      >
-        <Header title="Очікуємо клієнта" subtitle={activeOrder?.id ? `Заявка ${orderNumberLabel(activeOrder.id)}` : undefined} status="accepted" showThemeToggle={false} compactToggle />
-        <div style={{ padding: "8px 16px 16px", display: "grid", gap: 12 }}>
-          <div style={{ background: CARD, border: `1px solid ${BORDER}`, borderRadius: 18, padding: 16 }}>
-            <div style={{ fontWeight: 950, fontSize: 20, color: DARK }}>Ціну надіслано клієнту</div>
-            <div style={{ color: MUTED, fontWeight: 750, marginTop: 8, lineHeight: 1.45 }}>
-              Ви запропонували {typeof proposed === "number" ? `${proposed.toLocaleString("uk-UA")} ₴` : "ціну"}. Клієнт підтвердить або зв'яжеться для обговорення.
-            </div>
-            <div style={{ marginTop: 14, background: "var(--pomich-warn-bg)", color: "var(--pomich-warn-text)", borderRadius: 14, padding: 12, fontWeight: 800, lineHeight: 1.45 }}>
-              {idleSecondsLeft > 0
-                ? `Якщо клієнт не підтвердить ціну за ${formatCountdown(idleSecondsLeft)}, заявку буде скасовано.`
-                : "Час очікування вийшов — заявку буде скасовано автоматично."}
-            </div>
-            <div style={{ marginTop: 14 }}>
-              <Timeline status="accepted" />
-            </div>
-          </div>
-          <CustomerContact order={activeOrder} />
-          {offerError ? <div style={{ background: "var(--pomich-error-bg)", color: "var(--pomich-error-text)", borderRadius: 14, padding: 12, fontWeight: 800 }}>{offerError}</div> : null}
-        </div>
-      </ScreenLayout>
+      <AwaitingPriceStep
+        activeOrder={activeOrder}
+        offerClock={offerClock}
+        orderAdvancing={orderAdvancing}
+        offerError={offerError}
+        advanceProviderOrder={advanceProviderOrder}
+      />
     )
   }
 
   if (step === "arrived") {
-    const activeStatus = normalizeOrderStatus(activeOrder?.status)
-    const nextStatus: OrderStatus = activeStatus === "arrived" ? "in_progress" : "completed"
     return (
-      <ScreenLayout
-        footer={
-          <>
-            <PrimaryButton
-              label={activeStatus === "arrived" ? "Почати роботу" : "Завершити"}
-              loading={orderAdvancing}
-              disabled={!activeOrder?.id}
-              loadingLabel={activeStatus === "arrived" ? "Починаємо…" : "Завершуємо…"}
-              onClick={() => void advanceProviderOrder(nextStatus)}
-            />
-            <SecondaryButton
-              label={orderAdvancing ? "Скасовуємо…" : "Скасувати заявку"}
-              danger
-              disabled={orderAdvancing}
-              onClick={() => {
-                void advanceProviderOrder("cancelled")
-              }}
-            />
-          </>
-        }
-      >
-        <Header title={activeStatus === "in_progress" ? "Допомога триває" : "Ви на місці"} subtitle="Клієнт бачить ваш статус у POMICH" status={activeStatus === "in_progress" ? "in_progress" : "arrived"} showThemeToggle={false} compactToggle />
-        <div style={{ padding: "8px 16px 16px", display: "grid", gap: 12 }}>
-          <CustomerOrderCard order={activeOrder} />
-          <div style={{ background: CARD, borderRadius: 18, border: `1px solid ${BORDER}`, padding: 14 }}>
-            <Timeline status={activeStatus === "in_progress" ? "in_progress" : "arrived"} />
-            <div style={{ fontWeight: 900, color: DARK, marginTop: 16 }}>Поточна дія</div>
-            <div style={{ color: MUTED, fontWeight: 700, marginTop: 6 }}>
-              {activeStatus === "arrived"
-                ? "Натисніть «Почати роботу», коли починаєте допомогу клієнту."
-                : "Підтвердіть завершення, коли допомогу надано."}
-            </div>
-          </div>
-          {offerError ? <div style={{ background: "var(--pomich-error-bg)", color: "var(--pomich-error-text)", borderRadius: 14, padding: 12, fontWeight: 800 }}>{offerError}</div> : null}
-        </div>
-      </ScreenLayout>
+      <ArrivedWorkStep
+        activeOrder={activeOrder}
+        orderAdvancing={orderAdvancing}
+        offerError={offerError}
+        advanceProviderOrder={advanceProviderOrder}
+      />
     )
   }
 
   if (step === "navigation") {
-    const activeStatus = normalizeOrderStatus(activeOrder?.status)
-    const nextStatus: OrderStatus = activeStatus === "price_confirmed" || activeStatus === "assigned" || activeStatus === "accepted" ? "en_route" : "arrived"
-    const hasLiveGps = Number.isFinite(providerLocation.lat) && Number.isFinite(providerLocation.lng)
-    // Never fall back to hardcoded Uzhhorod demo points — that drew a fake blue destination
-    // and/or routed to the wrong pickup after accept.
-    const routePickup = activeOrder?.customerCoordinates
-    const routeDestination = activeOrder?.destinationCoordinates
-    const customerLabel = activeOrder?.customerLocation?.trim() || "Адресу не вказано — орієнтуйтеся на точку на карті"
-    const navigatorHref = routePickup
-      ? `https://www.google.com/maps/dir/?api=1&destination=${routePickup.lat},${routePickup.lng}&travelmode=driving`
-      : undefined
     return (
-      <ScreenLayout
-        footer={
-          <>
-            <PrimaryButton
-              label={activeStatus === "en_route" ? "Я на місці" : "Їду до клієнта"}
-              loading={orderAdvancing}
-              loadingLabel={activeStatus === "en_route" ? "Оновлюємо…" : "Виїжджаємо…"}
-              disabled={!activeOrder?.id || activeStatus === "accepted"}
-              onClick={() => void advanceProviderOrder(nextStatus)}
-            />
-            <SecondaryButton
-              label={orderAdvancing ? "Скасовуємо…" : "Скасувати заявку"}
-              danger
-              disabled={orderAdvancing}
-              onClick={() => {
-                void advanceProviderOrder("cancelled")
-              }}
-            />
-          </>
-        }
-      >
-        <Header title="Маршрут до клієнта" subtitle={activeOrder?.id ? `Активна заявка ${orderNumberLabel(activeOrder.id)}` : "Активне замовлення"} status={activeStatus === "en_route" ? "en_route" : "price_confirmed"} showThemeToggle={false} compactToggle />
-        <div style={{ padding: "0 16px 16px", display: "grid", gap: 12 }}>
-          <CustomerContact order={activeOrder} />
-          {routePickup ? (
-            <LazyRouteMap
-              pickup={routePickup}
-              destination={routeDestination}
-              providerPosition={hasLiveGps ? providerLocation : undefined}
-              subtitle={hasLiveGps ? "Ваша GPS-позиція" : "Очікуємо геолокацію"}
-              mapTileTheme={mapTileTheme}
-              geoSpeedMps={providerSpeedMps}
-              recenterTrigger={providerRecenterTrigger}
-            />
-          ) : (
-            <div style={{ background: CARD, borderRadius: 18, border: `1px solid ${BORDER}`, padding: 14, color: MUTED, fontWeight: 700 }}>
-              Немає координат клієнта для побудови маршруту. Оновіть заявку або попросіть клієнта надіслати геолокацію ще раз.
-            </div>
-          )}
-          <div style={{ background: "var(--pomich-accent-panel-bg)", color: "#fff", borderRadius: 18, padding: 16 }}>
-            <div style={{ fontWeight: 950, fontSize: 20 }}>{hasLiveGps ? "Навігація за GPS" : "Немає GPS"}</div>
-            <div style={{ color: "#CBD5E1", marginTop: 6, fontWeight: 700 }}>Клієнт: {customerLabel}</div>
-            <div style={{ color: "#CBD5E1", marginTop: 8, fontWeight: 700, lineHeight: 1.4 }}>
-              {hasLiveGps
-                ? "Клієнт бачить вашу позицію, поки ця сторінка відкрита."
-                : "Увімкніть геолокацію, щоб клієнт бачив, що ви в дорозі."}
-            </div>
-          </div>
-          {navigatorHref ? (
-            <a className="pomich-flow-secondary-btn" href={navigatorHref} target="_blank" rel="noopener noreferrer">
-              <Icon name="map" size={18} />
-              Відкрити в навігаторі
-            </a>
-          ) : null}
-          {offerError ? <div style={{ background: "var(--pomich-error-bg)", color: "var(--pomich-error-text)", borderRadius: 14, padding: 12, fontWeight: 800 }}>{offerError}</div> : null}
-        </div>
-      </ScreenLayout>
+      <NavigationStep
+        activeOrder={activeOrder}
+        orderAdvancing={orderAdvancing}
+        offerError={offerError}
+        advanceProviderOrder={advanceProviderOrder}
+        providerLocation={providerLocation}
+        providerSpeedMps={providerSpeedMps}
+        providerRecenterTrigger={providerRecenterTrigger}
+        mapTileTheme={mapTileTheme}
+      />
     )
   }
 

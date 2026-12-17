@@ -1,3 +1,4 @@
+import { MemoryRouter, Route, Routes } from "react-router-dom"
 import Icon from "./components/ui/Icon"
 import { useAppNavigation } from "./hooks/useAppNavigation"
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
@@ -140,6 +141,10 @@ function CabinetSuspense({ children, onBack }: { children: ReactNode; onBack: ()
 }
 
 export default function CustomerApp() {
+  return <MemoryRouter><AppNavigationShell /></MemoryRouter>
+}
+
+function AppNavigationShell() {
   const telegramContext = useMemo(() => getTelegramContext(), [])
   const telegramLoggedOut = telegramContext.isTelegram && isExplicitLogout(telegramContext.chatId)
   const isMobile = useMediaQuery(mediaQueries.mobile)
@@ -864,8 +869,7 @@ export default function CustomerApp() {
     )
   }
 
-  return (
-    role === null || showLanding ? (
+  if (role === null || showLanding) return (
       <LandingPage
         onSelect={(nextRole, service) => {
           setLandingService(nextRole === "customer" ? service : undefined)
@@ -889,7 +893,9 @@ export default function CustomerApp() {
           applyHiddenAdminEntry()
         }}
       />
-    ) : (
+  )
+
+  return (
       <AppShell
         compact={compact}
         role={role}
@@ -907,7 +913,8 @@ export default function CustomerApp() {
         onSwitchRole={handleSwitchRole}
         onLogout={handleLogout}
       >
-        {role === "provider" ? (
+        <Routes location={`/${role}`}>
+          <Route path="/provider" element={
           <FlowSuspense>
             <ProviderFlow
               providerToken={providerToken}
@@ -917,7 +924,8 @@ export default function CustomerApp() {
               onRestoreAccount={restorePartnerAccount}
             />
           </FlowSuspense>
-        ) : role === "customer" && account && !isReturningClient(hydrateClientFromPartner(enrichPartnerAccountStatus(account))) ? (
+          } />
+          <Route path="/customer" element={account && !isReturningClient(hydrateClientFromPartner(enrichPartnerAccountStatus(account))) ? (
           <CustomerAppFallback
             message="Потрібно завершити реєстрацію клієнта."
             onRetry={() => beginOnboarding("customer", false, true)}
@@ -929,8 +937,8 @@ export default function CustomerApp() {
           <FlowSuspense>
             <CustomerFlow onLogout={handleLogout} initialService={landingService} onInitialServiceConsumed={consumeLandingService} />
           </FlowSuspense>
-        )}
+        )} />
+        </Routes>
       </AppShell>
-    )
   )
 }
