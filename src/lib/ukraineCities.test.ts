@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import {
   DEFAULT_SERVICE_CITY,
+  canonicalServiceCity,
+  normalizeServiceCity,
   isUkraineServiceCity,
   nearestServiceCity,
   resolveServiceCityFromGeo,
@@ -42,5 +44,21 @@ describe("ukraineCities", () => {
     expect(nearest!.distanceKm).toBeLessThan(40)
     expect(resolveServiceCityFromGeo(perechyn, "Перечин")).toBe("Ужгород")
     expect(resolveServiceCityFromGeo(perechyn, "Ужгород")).toBe("Ужгород")
+  })
+})
+
+describe("canonicalServiceCity", () => {
+  it("maps Latin and differently cased names to the dropdown city", () => {
+    expect(canonicalServiceCity("Uzhhorod")).toBe("Ужгород")
+    expect(canonicalServiceCity(" kyiv ")).toBe("Київ")
+    expect(canonicalServiceCity("ужгород")).toBe("Ужгород")
+    expect(canonicalServiceCity("Kryvyi  Rih")).toBe("Кривий Ріг")
+  })
+
+  it("returns empty for unknown cities instead of a default", () => {
+    expect(canonicalServiceCity("Atlantis")).toBe("")
+    expect(canonicalServiceCity("")).toBe("")
+    expect(normalizeServiceCity("Atlantis")).toBe(DEFAULT_SERVICE_CITY)
+    expect(normalizeServiceCity("Uzhhorod")).toBe("Ужгород")
   })
 })

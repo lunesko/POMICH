@@ -46,8 +46,8 @@ def _run_in_background(fn) -> None:
     thread = threading.Thread(target=fn, daemon=True)
     thread.start()
 
-UK_OTP_EMAIL_MESSAGE = "Ваш код підтвердження POMICH: {code}. Дійсний 10 хв."
-UK_OTP_TELEGRAM_MESSAGE = "Ваш код підтвердження POMICH: <code>{code}</code>\n\nДійсний 10 хв."
+UK_OTP_EMAIL_MESSAGE = "Ваш код підтвердження POMICH: {code}. Дійсний 10 хв. Нікому не повідомляйте цей код."
+UK_OTP_TELEGRAM_MESSAGE = "Ваш код підтвердження POMICH: <code>{code}</code>\n\nДійсний 10 хв. Нікому не повідомляйте цей код: POMICH ніколи не просить його по телефону чи в чаті."
 UK_EMAIL_SUBJECT = "Код підтвердження POMICH"
 
 
@@ -264,6 +264,34 @@ def _telegram_chat_id_for_customer(
     if lookup_phone:
         return find_telegram_user_id_by_phone(lookup_phone, customer_store_path)
     return None
+
+
+def _enforce_daily_phone_limit(phone: Optional[str]) -> None:
+    """Cap codes per phone per day across accounts (unsolicited OTP / social engineering)."""
+    digits = _normalize_ukraine_phone_digits(str(phone or ""))
+    if not digits:
+        return
+    try:
+        limit = max(1, int(os.getenv("POMICH_OTP_MAX_SENDS_PER_PHONE_PER_DAY", "10")))
+    except ValueError:
+        limit = 10
+    from bot.rate_limits import _take
+
+    day = int(time.time()) // 86400
+    key = hashlib.sha256(f"otp-phone:{digits}:{day}".encode()).hexdigest()
+    if _take(key, (day + 1) * 86400) > limit:
+        raise OtpVerificationError("rate_limit_exceeded", "too many codes for this phone today")
+
+
+def telegram_contact_required() -> bool:
+    """Telegram OTP only for numbers the bot received as the user's own contact.
+
+    On by default in production; POMICH_OTP_REQUIRE_TELEGRAM_CONTACT=0 disables it.
+    """
+    raw = (os.getenv("POMICH_OTP_REQUIRE_TELEGRAM_CONTACT") or "").strip().lower()
+    if raw:
+        return raw in {"1", "true", "yes", "on"}
+    return _is_production_runtime()
 
 
 def _smtp_configured() -> bool:
@@ -698,6 +726,7 @@ def send_customer_verification_code(
                 )
                 return _already_sent_response(record, now, remaining)
 
+        _enforce_daily_phone_limit(profile_phone)
         code = _generate_otp_code()
         code_hash = _hash_otp_code(customer_id, normalized_channel, code)
 
@@ -713,6 +742,17 @@ def send_customer_verification_code(
                     "telegram_not_linked",
                     f"telegram user id not linked; start {'@pomich_help_bot' if telegram_bot_kind == 'provider' else '@pomich_ua_bot'} with the same phone",
                 )
+            if telegram_contact_required():
+                from bot.order_store import telegram_contact_phone_digits
+
+                expected_digits = _normalize_ukraine_phone_digits(str(profile_phone or ""))
+                contact_digits = telegram_contact_phone_digits(telegram_chat_id, customer_store_path)
+                if not expected_digits or contact_digits != expected_digits:
+                    # The code would prove control of a Telegram chat, not of this number.
+                    raise OtpVerificationError(
+                        "telegram_contact_required",
+                        "share this phone with the bot via «Поділитися номером» first",
+                    )
             live = _find_live_otp_for_destination(
                 store,
                 now,
@@ -732,8 +772,10 @@ def send_customer_verification_code(
                 within_cooldown = bool(
                     last_sent and now - last_sent <= timedelta(seconds=OTP_SEND_COOLDOWN_SECONDS)
                 )
-                # Another profile (guest vs tg-*) already delivered to this chat — do not send a second code.
-                if within_cooldown or (live_owner and live_owner != str(customer_id)):
+                if live_owner and live_owner != str(customer_id):
+                    if within_cooldown:
+                        raise OtpVerificationError("rate_limit_exceeded", "another account recently requested a code; retry after cooldown", retry_after_seconds=remaining)
+                elif within_cooldown:
                     return _already_sent_response(live, now, remaining)
             dest_sends = _destination_recent_sends(
                 store,
@@ -852,7 +894,6 @@ def confirm_customer_verification_code(
         raise OtpVerificationError("invalid_code_format", "code must be a 6-digit number")
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    linked_owner_id = ""
     with _otp_transaction(store_path):
         _require_sql_otp_customer(customer_id, store_path)
         otp_path = store_path or _default_otp_store_path()
@@ -860,32 +901,13 @@ def confirm_customer_verification_code(
         record = store.get(customer_id) if isinstance(store.get(customer_id), dict) else None
         store_key = customer_id
         if not isinstance(record, dict) or not record.get("codeHash"):
-            profile = get_customer_profile(customer_id, customer_store_path) or {}
-            chat_id = _telegram_chat_id_for_customer(
-                customer_id,
-                profile if isinstance(profile, dict) else {},
-                phone=str(profile.get("phone") or "").strip() or None,
-                customer_store_path=customer_store_path,
-            )
-            live = _find_live_otp_for_destination(
-                store,
-                now,
-                telegram_chat_id=chat_id,
-                phone=str(profile.get("phone") or "").strip() or None,
-                email=str(profile.get("email") or "").strip() or None,
-            )
-            if live is None:
-                if isinstance(record, dict):
-                    store.pop(customer_id, None)
-                    _save_otp_store(store, otp_path)
-                    raise OtpVerificationError("code_expired", "verification code expired")
-                raise OtpVerificationError("code_not_found", "verification code not found or expired")
-            record = live
-            store_key = str(live.get("customerId") or "")
-            for key, value in store.items():
-                if value is live:
-                    store_key = str(key)
-                    break
+            if isinstance(record, dict):
+                store.pop(customer_id, None)
+                _save_otp_store(store, otp_path)
+                raise OtpVerificationError("code_expired", "verification code expired")
+            raise OtpVerificationError("code_not_found", "verification code not found or expired")
+        if str(record.get("customerId") or customer_id) != str(customer_id):
+            raise OtpVerificationError("code_not_found", "verification code not found or expired")
 
         expires_at = _parse_iso(record.get("expiresAt"))
         if expires_at is None or expires_at <= now:
@@ -897,6 +919,15 @@ def confirm_customer_verification_code(
 
         channel = str(record.get("channel") or "telegram")
         hashed_customer_id = str(record.get("customerId") or store_key or customer_id).strip() or customer_id
+        profile = get_customer_profile(customer_id, customer_store_path) or {}
+        if channel == "telegram":
+            if _customer_profile_phone_digits(profile) != _normalize_ukraine_phone_digits(str(record.get("phone") or "")):
+                raise OtpVerificationError("code_invalid", "verification destination changed")
+        elif channel == "email":
+            if str(profile.get("email") or "").strip().lower() != str(record.get("target") or "").strip().lower():
+                raise OtpVerificationError("code_invalid", "verification destination changed")
+        else:
+            raise OtpVerificationError("code_invalid", "unsupported verification channel")
         expected_hash = str(record.get("codeHash") or "")
         actual_hash = _hash_otp_code(hashed_customer_id, channel, normalized_code)
         failed_attempts = int(record.get("failedAttempts") or 0)
@@ -923,15 +954,7 @@ def confirm_customer_verification_code(
         if store_key != customer_id:
             store.pop(customer_id, None)
         _save_otp_store(store, otp_path)
-        linked_owner_id = hashed_customer_id if hashed_customer_id != customer_id else ""
-
-        updated = _apply_customer_otp_verification(customer_id, channel, customer_store_path)
-        if linked_owner_id:
-            try:
-                _apply_customer_otp_verification(linked_owner_id, channel, customer_store_path)
-            except OtpVerificationError:
-                pass
-        return updated
+        return _apply_customer_otp_verification(customer_id, channel, customer_store_path)
 
 
 def _apply_customer_otp_verification(
@@ -959,8 +982,9 @@ def _apply_customer_otp_verification(
             verification["reviewedBy"] = "otp"
             verification["reviewNote"] = f"Verified via {channel} OTP"
             payload["verification"] = verification
-            payload["verificationStatus"] = "verified"
-            payload["trustedBadges"] = _verification_badges("verified", "customer")
+            status = "verified" if verification.get("phone") is True else "unverified"
+            payload["verificationStatus"] = status
+            payload["trustedBadges"] = _verification_badges(status, "customer")
             payload["updatedAt"] = now
             profiles[index] = payload
             updated = payload
@@ -970,12 +994,13 @@ def _apply_customer_otp_verification(
             raise OtpVerificationError("customer_not_found", "customer profile not found")
 
         save_customer_profiles(profiles, path)
-        _verify_linked_provider_after_otp(customer_id, customer_store_path)
+        if channel == "telegram":
+            _verify_linked_provider_after_otp(customer_id, customer_store_path)
         return dict(updated)
 
 
 def _verify_linked_provider_after_otp(customer_id: str, customer_store_path: Optional[Path] = None) -> None:
-    from bot.order_store import get_customer_profile, resolve_linked_provider_id, verify_provider_phone_otp
+    from bot.order_store import get_customer_profile, resolve_linked_provider_id, sync_linked_provider_phone_verification_from_customer
 
     profile = get_customer_profile(customer_id, customer_store_path)
     if profile is None:
@@ -983,4 +1008,4 @@ def _verify_linked_provider_after_otp(customer_id: str, customer_store_path: Opt
     provider_id = resolve_linked_provider_id(customer_id, profile)
     if not provider_id:
         return
-    verify_provider_phone_otp(provider_id)
+    sync_linked_provider_phone_verification_from_customer(provider_id, customer_store_path=customer_store_path)

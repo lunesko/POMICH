@@ -1634,7 +1634,7 @@ describe('POMICH role-based flows', () => {
     expect(await screen.findByText(/Допомога на дорозі за хвилини/i)).toBeInTheDocument()
 
     // Landing «Партнер» must open phone login (not blank registration).
-    await user.click(screen.getAllByRole('button', { name: /Надаю послуги/i })[0])
+    await user.click(screen.getAllByRole('button', { name: /Стати партнером/i })[0])
     expect(await screen.findByText('Увійти')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '@pomich_help_bot' })).toHaveAttribute('href', 'https://t.me/pomich_help_bot')
     expect(screen.queryByText(/Реєстрація партнера/i)).not.toBeInTheDocument()
@@ -2589,7 +2589,7 @@ describe('POMICH role-based flows', () => {
     const user = userEvent.setup()
     renderApp()
 
-    const partnerButtons = await screen.findAllByRole('button', { name: /Надаю послуги/i })
+    const partnerButtons = await screen.findAllByRole('button', { name: /Стати партнером/i })
     await user.click(partnerButtons[0]!)
     // Landing partner entry is phone login for returning partners.
     expect(await screen.findByText('Увійти')).toBeInTheDocument()
@@ -2703,7 +2703,7 @@ describe('POMICH role-based flows', () => {
     })
 
     expect(await screen.findByText(/Заявку надіслано/i)).toBeInTheDocument()
-    expect(await screen.findByText('Замовлення #PM-123456')).toBeInTheDocument()
+    expect(await screen.findByText('Заявка #PM-123456')).toBeInTheDocument()
   })
 
   it('opens the admin panel and updates an order status', async () => {

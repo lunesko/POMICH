@@ -44,7 +44,6 @@ export function OtpVerificationPanel({
   customerToken,
   isTelegram = false,
   phone,
-  email,
   compact = false,
   telegramBotUsername = "pomich_ua_bot",
   telegramBotKind,
@@ -76,11 +75,9 @@ export function OtpVerificationPanel({
 
   const verified = isCustomerVerified(profile)
   const phoneValue = localPhone
-  const emailValue = email ?? profile.email ?? ""
   const phoneValidation = validateUkraineMobilePhone(phoneValue)
   const showPhoneGate = !phoneCommitted
   const canSendTelegram = isTelegram || phoneValidation.valid
-  const canSendEmail = Boolean(emailValue.trim() && emailValue.includes("@"))
 
   useEffect(() => {
     if (!expiresAt) {
@@ -114,20 +111,14 @@ export function OtpVerificationPanel({
   const botUsername = telegramBotUsername.replace(/^@+/, "")
   const botHandle = `@${botUsername}`
   const helpText = useMemo(() => {
-    if (showPhoneGate) {
-      return `Це підтвердження телефону, не нова реєстрація. 1. Введіть номер і натисніть «Зберегти і надіслати код». 2. Введіть 6 цифр з ${botHandle}.`
-    }
-    if (sentChannel) {
-      return `Введіть 6 цифр із ${botHandle}. Після підтвердження цей крок більше не питатимемо.`
-    }
-    if (isTelegram) {
-      return "Профіль уже є — потрібне лише підтвердження телефону. 1. «Надіслати код» у бот відповідної ролі. 2. Введіть 6 цифр. Далі вхід без повторної реєстрації."
-    }
-    return `Профіль уже є — це не реєстрація. 1. Відкрийте ${botHandle} і натисніть /start. 2. «Надіслати код» на сайті. 3. Введіть 6 цифр з бота один раз — далі не питатимемо.`
-  }, [showPhoneGate, sentChannel, isTelegram, botHandle])
+    if (showPhoneGate) return "Це підтвердження телефону, не нова реєстрація. Введіть номер і натисніть «Зберегти і надіслати код»."
+    return sentChannel
+      ? `Введіть 6 цифр із ${botHandle}.`
+      : "Використайте номер телефону, прив’язаний до вашого Telegram."
+  }, [showPhoneGate, sentChannel, botHandle])
 
 
-  const handleSend = async (channel: "telegram" | "email", phoneOverride?: string) => {
+  const handleSend = async (channel: "telegram", phoneOverride?: string) => {
     if (!customerToken) {
       setError("Потрібна сесія клієнта. Перезавантажте сторінку.")
       return
@@ -142,10 +133,6 @@ export function OtpVerificationPanel({
       setError("Введіть коректний український номер телефону нижче.")
       return
     }
-    if (channel === "email" && !canSendEmail) {
-      setError("Введіть коректну email-адресу.")
-      return
-    }
     if (resendCooldown > 0 && sentChannel) {
       return
     }
@@ -158,7 +145,6 @@ export function OtpVerificationPanel({
         {
           channel,
           phone: effectivePhoneValidation.valid ? effectivePhoneValidation.e164 : undefined,
-          email: channel === "email" ? emailValue.trim() : undefined,
           telegramBotKind: telegramBotKind === "provider" || telegramBotKind === "customer" ? telegramBotKind : undefined,
         },
         customerToken,
@@ -284,17 +270,16 @@ export function OtpVerificationPanel({
   }
 
   const showManualSend = !showPhoneGate && canSendTelegram && !sentChannel
-  const showManualEmailSend = !showPhoneGate && canSendEmail && !sentChannel
 
   return (
     <div className={`pomich-otp-panel${compact ? " is-compact" : ""}`}>
       <div className="pomich-cabinet-section-title">Підтвердження телефону</div>
       <p className="pomich-cabinet-help-text">{helpText}</p>
-      {(!isTelegram || telegramBotKind === "provider") && sentChannel !== "email" ? (
+      {!sentChannel ? (
         <p className="pomich-cabinet-help-text">
-          Не отримали код? Відкрийте{" "}
-          <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer">{botHandle}</a>
-          , натисніть «Старт» і надішліть код повторно.
+          Спочатку відкрийте{" "}
+          <a href={`https://t.me/${botUsername}?start=phone`} target="_blank" rel="noreferrer">{botHandle}</a>
+          , натисніть «Старт», потім «Поділитися номером». Поверніться сюди й запитайте код.
         </p>
       ) : null}
 
@@ -330,16 +315,6 @@ export function OtpVerificationPanel({
             onClick={() => handleSend("telegram")}
           >
             {sending ? "Надсилаємо…" : "Надіслати код у Telegram"}
-          </button>
-        ) : null}
-        {showManualEmailSend ? (
-          <button
-            type="button"
-            className="pomich-cabinet-chip-btn pomich-otp-send-btn"
-            disabled={sending || resendCooldown > 0}
-            onClick={() => handleSend("email")}
-          >
-            {sending ? "Надсилаємо…" : "Надіслати код на email"}
           </button>
         ) : null}
       </div>
@@ -380,7 +355,7 @@ export function OtpVerificationPanel({
               type="button"
               className="pomich-cabinet-chip-btn"
               disabled={sending || resendCooldown > 0}
-              onClick={() => handleSend(sentChannel || (canSendTelegram ? "telegram" : "email"))}
+              onClick={() => handleSend("telegram")}
             >
               {sendLabel}
             </button>

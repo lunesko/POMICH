@@ -1,4 +1,5 @@
-import { ukraineCityOptions } from "../../lib/ukraineCities"
+import { useEffect } from "react"
+import { canonicalServiceCity, ukraineCityOptions } from "../../lib/ukraineCities"
 import { FieldError } from "./FieldError"
 
 interface CitySelectProps {
@@ -24,7 +25,11 @@ export function CitySelect({
   disabled,
   id = "pomich-city-select",
 }: CitySelectProps) {
-  const selected = value || ""
+  // Stored profiles may hold "Uzhhorod"; an unknown value must not silently show the first city.
+  const selected = canonicalServiceCity(value)
+  useEffect(() => {
+    if (value && selected && selected !== value) onChange(selected)
+  }, [value, selected, onChange])
   return (
     <label className="pomich-form-field" htmlFor={id}>
       <span className="pomich-form-label">

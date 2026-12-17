@@ -6,7 +6,7 @@ import os
 from typing import Any
 
 ENC_PREFIX = "enc:v1:"
-SENSITIVE_CUSTOMER_FIELDS = ("name", "phone", "email", "city", "bio")
+SENSITIVE_CUSTOMER_FIELDS = ("name", "phone", "email", "city", "bio", "telegramContactPhone")
 
 _fernet = None
 _fernet_checked = False

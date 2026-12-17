@@ -11,6 +11,7 @@ import { formatCabinetOrderStatus } from "../customer/OrderTerminalStep"
 import OrderSupport from "../customer/OrderSupport"
 import ServiceIcon from "../ui/ServiceIcon"
 import { SecondaryButton } from "../ui/SecondaryButton"
+import { shortOrderId } from "../../lib/orderNumber"
 
 const LazyRouteMap = lazy(() =>
   import("../map/RouteMap").catch((error) => {
@@ -20,12 +21,6 @@ const LazyRouteMap = lazy(() =>
 )
 
 export type OrderHistoryViewer = "customer" | "partner"
-
-function shortOrderId(id?: string): string {
-  if (!id) return "—"
-  if (id.length <= 14) return id
-  return `${id.slice(0, 8)}…${id.slice(-4)}`
-}
 
 function parseTime(value?: string): number | undefined {
   if (!value) return undefined
