@@ -36,6 +36,9 @@ verified_customer(customer_id)
 order_store.update_customer_profile(customer_id, {"city": "Uzhhorod"})
 provider_id = "browser-e2e-provider"
 test_provider = _provider(provider_id, 48.6209, 22.2880, specialties=["battery"])
+test_provider["telegram"] = "@wrong_manual_contact"
+test_provider["telegramUserId"] = "99887766"
+order_store.upsert_telegram_customer_profile({"id": 99887766, "username": "pomich_e2e_partner"}, bot_kind="provider")
 test_provider["plate"] = "AO1234BC"
 order_store.save_providers([test_provider])
 provider = issue_browser_login("provider", provider_id, os.environ["POMICH_PROVIDER_TOKEN"])

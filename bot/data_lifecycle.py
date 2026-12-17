@@ -102,6 +102,19 @@ def erase_customer(customer_id: str) -> dict:
     return {"deleted": True, "customerId": customer_id, "deletedOrders": len(rows)}
 
 
+def purge_idle_guests() -> dict:
+    """SEC-007: drop anonymous guest rows without orders or a real profile after N days."""
+    import os
+
+    from bot.order_store import purge_stale_guest_customers
+
+    try:
+        days = max(1, int(os.getenv("POMICH_GUEST_RETENTION_DAYS", "7")))
+    except ValueError:
+        days = 7
+    return purge_stale_guest_customers(days=days)
+
+
 def _run():
     while not _STOP.is_set():
         try:
@@ -110,6 +123,12 @@ def _run():
                 logging.getLogger(__name__).info("Retention removed %s terminal orders", result["deleted"])
         except Exception:
             logging.getLogger(__name__).exception("Retention job failed")
+        try:
+            guests = purge_idle_guests()
+            if guests.get("deleted"):
+                logging.getLogger(__name__).info("Retention removed %s idle guest profiles", guests.get("deleted"))
+        except Exception:
+            logging.getLogger(__name__).exception("Guest retention job failed")
         _STOP.wait(3600)
 
 

@@ -140,6 +140,23 @@ def runtime_config_errors() -> list[str]:
 
     if not is_configured_secret(os.getenv("POMICH_PROVIDER_TOKEN")):
         errors.append("POMICH_PROVIDER_TOKEN must be set in production so partner endpoints are protected")
+    for signing_env, login_env in (("POMICH_ADMIN_SESSION_SECRET", "POMICH_ADMIN_TOKEN"), ("POMICH_PROVIDER_SESSION_SECRET", "POMICH_PROVIDER_TOKEN")):
+        signing = (os.getenv(signing_env) or "").strip()
+        if not is_configured_secret(signing):
+            errors.append(f"{signing_env} must be a non-placeholder secret in production")
+        if signing and signing == (os.getenv(login_env) or "").strip():
+            errors.append(f"{signing_env} must differ from {login_env}")
+
+    secret_names = (
+        "POMICH_ADMIN_TOKEN", "POMICH_PROVIDER_TOKEN",
+        "POMICH_ADMIN_SESSION_SECRET", "POMICH_PROVIDER_SESSION_SECRET",
+        "POMICH_CUSTOMER_SESSION_SECRET",
+    )
+    configured_values = [(name, (os.getenv(name) or "").strip()) for name in secret_names]
+    for index, (name, value) in enumerate(configured_values):
+        for other_name, other_value in configured_values[index + 1:]:
+            if value and value == other_value:
+                errors.append(f"{name} and {other_name} must be distinct")
 
     if not is_configured_secret(os.getenv("POMICH_CUSTOMER_SESSION_SECRET")):
         errors.append("POMICH_CUSTOMER_SESSION_SECRET must be a non-placeholder secret in production")
@@ -234,14 +251,36 @@ def b64_decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(f"{value}{padding}".encode("ascii"))
 
 
+def _session_signing_secret(signing_env: str, login_env: str, detail: str) -> str:
+    """Key that signs role sessions; separate from the ops login token when configured.
+
+    POMICH_*_SESSION_SECRET signs and verifies sessions. The ops login token
+    (POMICH_*_TOKEN) is used only to authenticate the bootstrap endpoint, so a leaked
+    login token no longer lets anyone forge sessions. Falls back to the login token
+    until the new secret is deployed (runtime_config_errors flags this in production).
+    """
+    secret = (os.getenv(signing_env) or "").strip() or (os.getenv(login_env) or "").strip()
+    if not secret:
+        raise HTTPException(status_code=403, detail=detail)
+    return secret
+
+
 def configured_admin_secret() -> str:
+    return _session_signing_secret("POMICH_ADMIN_SESSION_SECRET", "POMICH_ADMIN_TOKEN", "admin_auth_not_configured")
+
+
+def configured_provider_secret() -> str:
+    return _session_signing_secret("POMICH_PROVIDER_SESSION_SECRET", "POMICH_PROVIDER_TOKEN", "provider_auth_not_configured")
+
+
+def configured_admin_login_token() -> str:
     secret = (os.getenv("POMICH_ADMIN_TOKEN") or "").strip()
     if not secret:
         raise HTTPException(status_code=403, detail="admin_auth_not_configured")
     return secret
 
 
-def configured_provider_secret() -> str:
+def configured_provider_login_token() -> str:
     secret = (os.getenv("POMICH_PROVIDER_TOKEN") or "").strip()
     if not secret:
         raise HTTPException(status_code=403, detail="provider_auth_not_configured")
@@ -290,9 +329,8 @@ def hash_password(password: str) -> str:
 
         # PHC string already starts with $argon2id$
         return PasswordHasher().hash(supplied)
-    except Exception:
-        digest = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
-        return f"sha256:{digest}"
+    except Exception as exc:
+        raise RuntimeError("Argon2id password hashing is unavailable") from exc
 
 
 def password_matches(account: dict, password: str) -> bool:

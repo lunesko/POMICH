@@ -44,7 +44,8 @@ export function IncomingOfferStep({
   const parsedPrice = parseOfferPrice(proposedPrice)
   const priceValid = typeof parsedPrice === "number"
   const customerPickup = offer.customerCoordinates ?? providerLocation
-  const eta = offer.etaMinutes ?? Math.ceil((offer.distanceKm ?? 1) * 4)
+  const eta = offer.etaMinutes ?? (offer.distanceKm == null ? null : Math.ceil(offer.distanceKm * 4))
+  const etaLabel = eta == null ? "—" : `~${eta} хв`
   const distanceLabel = typeof offer.distanceKm === "number" ? `${offer.distanceKm.toFixed(1)} км` : "—"
   const detailRows = serviceDetailRows(isServiceDetails(offer.serviceDetails) ? offer.serviceDetails : undefined)
 
@@ -79,7 +80,7 @@ export function IncomingOfferStep({
             </div>
           ) : null}
           <PrimaryButton
-            label="ПРИЙНЯТИ З ЦІНОЮ"
+            label="Прийняти з ціною"
             loadingLabel="Приймаємо…"
             loading={saving}
             onClick={handleAcceptClick}
@@ -91,7 +92,7 @@ export function IncomingOfferStep({
     >
       <Header
         title="Нове замовлення"
-        subtitle={secondsLeft > 0 ? `${secondsLeft} сек · ${distanceLabel} · ~${eta} хв` : "Час вийшов"}
+        subtitle={secondsLeft > 0 ? `${secondsLeft} сек · ${distanceLabel} · ${etaLabel}` : "Час вийшов"}
         status="searching"
         showThemeToggle={false}
         compactToggle
@@ -101,14 +102,14 @@ export function IncomingOfferStep({
           full
           pickup={customerPickup}
           providerPosition={providerLocation}
-          subtitle={`${distanceLabel} · ~${eta} хв`}
+          subtitle={`${distanceLabel} · ${etaLabel}`}
         />
         <div className="pomich-incoming-offer__card">
           <div className="pomich-incoming-offer__head">
             <div className="pomich-incoming-offer__title">
               <ServiceIcon service={offer.service} size={20} /> {getProviderCapabilityLabel(offer.service)}
             </div>
-            <div className="pomich-incoming-offer__eta">~{eta} хв</div>
+            <div className="pomich-incoming-offer__eta">{etaLabel}</div>
           </div>
           <div className="pomich-incoming-offer__meta">
             <span>{distanceLabel} до клієнта</span>

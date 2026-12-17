@@ -256,9 +256,9 @@ export default function ClientLoginScreen({ role = "customer", saving, error: ex
       )}
 
       <p className="pomich-cabinet-help-text" style={{ margin: 0 }}>
-        {!awaitingCode ? "Якщо ще не користувалися ботом, відкрийте " : "Не отримали код? Відкрийте "}
-        <a href={`https://t.me/${botUsername}`} target="_blank" rel="noreferrer">@{botUsername}</a>
-        {awaitingCode ? ", натисніть «Старт», поверніться сюди й надішліть код повторно." : " та натисніть «Старт»."}
+        {!awaitingCode ? "Для підтвердження номера відкрийте " : "Не отримали код? Відкрийте "}
+        <a href={`https://t.me/${botUsername}?start=phone`} target="_blank" rel="noreferrer">@{botUsername}</a>
+        , натисніть «Старт» і «Поділитися номером». Поверніться сюди й запитайте код.
       </p>
 
       {expiresAt && countdown > 0 ? (

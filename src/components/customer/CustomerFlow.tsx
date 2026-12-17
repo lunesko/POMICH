@@ -1,3 +1,4 @@
+import { openTelegramContact, telegramContactUrl } from "../../lib/telegramContact"
 import type { IconName } from "../../lib/icons"
 import { StatusPill } from "../ui/StatusPill"
 import { SecondaryButton } from "../ui/SecondaryButton"
@@ -127,6 +128,7 @@ import {
   writePreferredCity,
 } from "../../lib/preferredCity"
 import { subscribeOrderEvents } from "../../lib/realtime"
+import { orderNumberLabel } from "../../lib/orderNumber"
 
 const BRAND = "var(--pomich-brand)"
 const DARK = "var(--pomich-text)"
@@ -190,7 +192,7 @@ function Timeline({ status }: { status: OrderStatus }) {
         return (
           <div key={step.status} style={{ minWidth: 0 }}>
             <div style={{ height: 5, borderRadius: 999, background: active ? BRAND : BORDER }} />
-            <div style={{ marginTop: 5, fontSize: 10, color: active ? DARK : SUBTLE, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
+            <div style={{ marginTop: 5, fontSize: 11, color: active ? DARK : MUTED, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
           </div>
         )
       })}
@@ -199,12 +201,10 @@ function Timeline({ status }: { status: OrderStatus }) {
 }
 
 function ProviderCard({
-  orderId,
   eta,
   assignedProvider,
   fallbackName,
 }: {
-  orderId?: string
   eta?: number
   assignedProvider?: OrderResponse["assignedProvider"] | ProviderAvailability
   fallbackName?: string
@@ -219,7 +219,7 @@ function ProviderCard({
     )
   }
   const phone = cardProvider.phone
-  const telegram = cardProvider.telegram
+  const telegram = telegramContactUrl(cardProvider.telegram)
   const rating = cardProvider.rating
   const distanceKm = "distanceKm" in cardProvider && typeof cardProvider.distanceKm === "number" ? cardProvider.distanceKm : undefined
   const verificationStatus = "verificationStatus" in cardProvider ? cardProvider.verificationStatus : "verified"
@@ -240,8 +240,9 @@ function ProviderCard({
             <div style={{ marginTop: 6 }}><VerificationPill status={verificationStatus} /></div>
           </div>
         </div>
-        {typeof rating === "number" ? <div style={{ textAlign: "right", fontWeight: 900, color: BRAND }}><Icon name="star" size={16} filled /> {rating}</div> : null}
+        {typeof rating === "number" ? <div style={{ textAlign: "right", fontWeight: 900, color: "var(--pomich-accent)" }}><Icon name="star" size={16} filled /> {rating}</div> : null}
       </div>
+      {(phone || telegram) ? <p style={{ color: MUTED, fontSize: 12, marginTop: 12 }}>{"\u041a\u043e\u043d\u0442\u0430\u043a\u0442\u0438 \u0432\u043a\u0430\u0437\u0430\u043d\u0456 \u043f\u0430\u0440\u0442\u043d\u0435\u0440\u043e\u043c \u0456 \u043d\u0435 \u043f\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043d\u0456 POMICH."}</p> : null}
       <div style={{ display: "grid", gridTemplateColumns: phone && telegram ? "1fr 1fr" : "1fr", gap: 10, marginTop: 12 }}>
         {phone ? (
           <SecondaryButton label={<><Icon name="phone" size={18} /> Подзвонити</>} onClick={() => { window.location.href = `tel:${phone}` }} />
@@ -250,7 +251,7 @@ function ProviderCard({
           <SecondaryButton
             label={<><Icon name="chat" size={18} /> Чат</>}
             onClick={() => {
-              window.open(`https://t.me/${telegram}${orderId ? `?start=order_${orderId}` : ""}`, "_blank", "noopener,noreferrer")
+              openTelegramContact(telegram)
             }}
           />
         ) : null}
@@ -1109,14 +1110,15 @@ function ReviewStep({
 }
 
 function SearchingStep({ orderId, status, order, pickup, destination, cancelError, cancelling, onCancel, onRetryDispatch }: { orderId?: string; status: OrderStatus; order?: OrderResponse; pickup: Point; destination: Point; cancelError?: string; cancelling?: boolean; onCancel: () => void; onRetryDispatch: () => void }) {
+  const noProviders = order?.dispatchState === "NO_PROVIDERS_AVAILABLE"
   const [searchClock, setSearchClock] = useState(Date.now())
   useEffect(() => {
+    if (noProviders) return
     const timer = window.setInterval(() => setSearchClock(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [noProviders])
   const startedAt = Date.parse(order?.createdAt || "")
   const waitingMinutes = Number.isFinite(startedAt) ? Math.max(0, Math.floor((searchClock - startedAt) / 60000)) : undefined
-  const noProviders = order?.dispatchState === "NO_PROVIDERS_AVAILABLE"
   const offers = order?.offers ?? []
   const pendingOffers = offers.filter((offer) => offer.status === "pending").length
   const offersSent = order?.dispatchInfo?.offersSent ?? offers.length
@@ -1129,34 +1131,35 @@ function SearchingStep({ orderId, status, order, pickup, destination, cancelErro
     offers.some((offer) => offer.status === "expired" || offer.status === "declined" || offer.status === "lost")
   const showRetry = noProviders || offersExhausted
   const statusHint =
-    showRetry ? "Поки немає доступних партнерів. Повторіть пошук або повідомте про проблему." : undefined
+    noProviders && offersSent === 0 ? "Поблизу немає доступних партнерів для цієї послуги."
+      : showRetry ? "Жоден партнер поки не прийняв заявку." : undefined
 
   return (
-    <RideScreen pickup={pickup} destination={destination} providers={order?.assignedProvider ? [order.assignedProvider] : undefined} mapSubtitle={orderId ? `#${orderId}` : "Очікуємо партнера"}>
+    <RideScreen pickup={pickup} destination={destination} providers={order?.assignedProvider ? [order.assignedProvider] : undefined} mapSubtitle={orderId ? orderNumberLabel(orderId) : "Очікуємо партнера"}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
         <SheetHeading
-          title={showRetry ? "Партнера поки не знайдено" : "Очікуємо партнера"}
+          title={showRetry ? ((waitingMinutes ?? 0) < 2 ? "Шукаємо вільного партнера" : "Партнера поки не знайдено") : "Очікуємо партнера"}
           subtitle={
             statusHint
               ? statusHint
               : typeof wave === "number" && wave > 1
                 ? `Шукаємо далі · хвиля ${wave}`
                 : orderId
-                  ? `Замовлення #${orderId}`
+                  ? `Заявка ${orderNumberLabel(orderId)}`
                   : "Шукаємо найближчого перевіреного партнера…"
           }
         />
         <StatusPill status={status} />
       </div>
 
-      {waitingMinutes !== undefined ? <p role="status">Пошук триває {waitingMinutes} хв. {waitingMinutes >= 3 ? "Пошук затягнувся. Ви можете повідомити про проблему або скасувати заявку." : "Час прийняття заявки залежить від доступності партнерів."}</p> : null}
-      <div className="pomich-radar-container">
+      {!noProviders && waitingMinutes !== undefined ? <p role="status" className="pomich-sheet-status-text">Пошук триває {waitingMinutes} хв. {waitingMinutes >= 3 ? "Пошук затягнувся. Ви можете повідомити про проблему або скасувати заявку." : "Час прийняття заявки залежить від доступності партнерів."}</p> : null}
+      {!noProviders && <div className="pomich-radar-container" aria-hidden="true">
         <div className="pomich-radar-ring" />
         <div className="pomich-radar-ring" />
         <div className="pomich-radar-ring" />
         <div className="pomich-radar-beam" />
         <div className="pomich-radar-center-icon"><ServiceIcon service="tow" size={30} /></div>
-      </div>
+      </div>}
 
       <div style={{ color: MUTED, fontWeight: 750, lineHeight: 1.4, textAlign: "center" }}>
         {noProviders
@@ -1171,7 +1174,7 @@ function SearchingStep({ orderId, status, order, pickup, destination, cancelErro
       <div style={{ marginTop: 16, display: "grid", gap: 9 }}>
         {[
           { text: "Заявку надіслано в систему", active: true },
-          { text: "Сканування та розсилка партнерам", active: true },
+          { text: "Пропозиції надіслано партнерам", active: offersSent > 0 },
           { text: "Очікування підтвердження ціни", active: !showRetry },
         ].map((item) => (
           <div key={item.text} style={{ background: SURFACE_TONE, borderRadius: 15, border: `1px solid ${BORDER}`, padding: "12px 14px", fontWeight: 850, color: DARK, display: "flex", alignItems: "center", gap: 10 }}>
@@ -1200,7 +1203,6 @@ function AcceptedStep({
   cancelError,
   cancelling,
   onConfirmPrice,
-  onContact,
   onCancel,
 }: {
   orderId?: string
@@ -1213,7 +1215,6 @@ function AcceptedStep({
   cancelError?: string
   cancelling?: boolean
   onConfirmPrice: () => void
-  onContact: () => void
   onCancel: () => void
 }) {
   const assignedProvider = order?.assignedProvider
@@ -1239,7 +1240,7 @@ function AcceptedStep({
       </div>
       <div data-sheet-full>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-        <SheetHeading title="Партнер прийняв заявку" subtitle={orderId ? `Замовлення #${orderId}` : "Обговоріть ціну з партнером"} />
+        <SheetHeading title="Партнер прийняв заявку" subtitle={orderId ? `Заявка ${orderNumberLabel(orderId)}` : "Обговоріть ціну з партнером"} />
         <StatusPill status={status} />
       </div>
 
@@ -1255,7 +1256,7 @@ function AcceptedStep({
       </div>
 
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} eta={eta} assignedProvider={assignedProvider} fallbackName={partnerName} />
+        <ProviderCard eta={eta} assignedProvider={assignedProvider} fallbackName={partnerName} />
         {order?.partnerPriceNote ? (
           <div style={{ background: "#EFF6FF", borderRadius: 18, padding: 14, color: "#1D4ED8", fontWeight: 800, fontSize: 13, lineHeight: 1.45 }}>
             Примітка партнера: {order.partnerPriceNote}
@@ -1275,7 +1276,6 @@ function AcceptedStep({
       </div>
       <div className="pomich-price-confirm-actions">
         <PrimaryButton label={confirming ? "Підтверджуємо…" : "Підтвердити ціну"} onClick={onConfirmPrice} loading={confirming} disabled={confirming || cancelling || typeof proposedPrice !== "number"} />
-        <SecondaryButton label="Зв'язатися" onClick={onContact} disabled={cancelling} />
         <SecondaryButton label={cancelling ? "Скасовуємо…" : "Скасувати заявку"} danger disabled={cancelling} onClick={onCancel} />
       </div>
       </div>
@@ -1291,7 +1291,7 @@ function AssignedStep({ orderId, status, order, pickup, destination, isTelegram,
   return (
     <RideScreen pickup={pickup} destination={destination} providers={assignedProvider ? [assignedProvider] : undefined} mapSubtitle="Ціна підтверджена">
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-        <SheetHeading title="Допомога їде до вас" subtitle={orderId ? `Замовлення #${orderId}` : undefined} />
+        <SheetHeading title="Допомога їде до вас" subtitle={orderId ? `Заявка ${orderNumberLabel(orderId)}` : undefined} />
         <StatusPill status={status} />
       </div>
 
@@ -1307,7 +1307,7 @@ function AssignedStep({ orderId, status, order, pickup, destination, isTelegram,
       </div>
 
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} eta={eta} assignedProvider={assignedProvider} />
+        <ProviderCard eta={eta} assignedProvider={assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 14, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
         </div>
@@ -1347,11 +1347,11 @@ function TrackingStep({ orderId, status, order, pickup, destination, cancelError
   return (
     <RideScreen pickup={pickup} destination={destination} providerPosition={providerPosition} mapSubtitle={mapSubtitle}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-        <SheetHeading title="Партнер у дорозі" subtitle={orderId ? `Замовлення #${orderId}` : undefined} />
+        <SheetHeading title="Партнер у дорозі" subtitle={orderId ? `Заявка ${orderNumberLabel(orderId)}` : undefined} />
         {eta ? <div style={{ background: "var(--pomich-accent-panel-bg)", color: "#fff", borderRadius: 999, padding: "9px 12px", fontWeight: 950 }}>{etaRangeLabel(eta)}</div> : null}
       </div>
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} eta={eta} assignedProvider={order?.assignedProvider} />
+        <ProviderCard eta={eta} assignedProvider={order?.assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 14, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
           {!eta && hasLiveLocation ? <div style={{ color: MUTED, fontSize: 12, marginTop: 8 }}>Дорожній маршрут зараз недоступний. Час прибуття уточнюється.</div> : null}
@@ -1376,11 +1376,11 @@ function ArrivedStep({ orderId, status, order, pickup, destination, cancelError,
   return (
     <RideScreen pickup={pickup} destination={destination} providerPosition={partnerPoint} mapSubtitle="Виконавець на місці">
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-        <SheetHeading title="Виконавець на місці" subtitle={orderId ? `Замовлення #${orderId}` : undefined} />
+        <SheetHeading title="Виконавець на місці" subtitle={orderId ? `Заявка ${orderNumberLabel(orderId)}` : undefined} />
         <StatusPill status={status} />
       </div>
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} assignedProvider={order?.assignedProvider} />
+        <ProviderCard assignedProvider={order?.assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 16, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
           <div style={{ marginTop: 16, fontWeight: 900, color: DARK }}>Партнер прибув на місце</div>
@@ -1401,11 +1401,11 @@ function InProgressStep({ orderId, status, order, pickup, destination, cancelErr
   return (
     <RideScreen pickup={pickup} destination={destination} providerPosition={partnerPoint} mapSubtitle="Допомога триває">
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
-        <SheetHeading title="Допомога триває" subtitle={orderId ? `Замовлення #${orderId}` : undefined} />
+        <SheetHeading title="Допомога триває" subtitle={orderId ? `Заявка ${orderNumberLabel(orderId)}` : undefined} />
         <StatusPill status={status} />
       </div>
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
-        <ProviderCard orderId={orderId} assignedProvider={order?.assignedProvider} />
+        <ProviderCard assignedProvider={order?.assignedProvider} />
         <div style={{ background: CARD, borderRadius: 18, padding: 16, border: `1px solid ${BORDER}` }}>
           <Timeline status={status} />
           <div style={{ marginTop: 16, fontWeight: 900, color: DARK }}>Виконавець працює із заявкою</div>
@@ -1480,6 +1480,7 @@ export default function CustomerFlow({
     return restoredStatus ? normalizeOrderStatus(restoredStatus) : "draft"
   })
   const [geoState, setGeoState] = useState<GeoState>(() => {
+    if (restoredDraft?.manualPickup && restoredDraft.pickup) return "success"
     if (typeof window === "undefined") return "requesting"
     if (readCachedGeoPosition()) return "unavailable"
     if (readRememberedGeoPermission() === "denied") return "permission-denied"
@@ -1488,6 +1489,7 @@ export default function CustomerFlow({
     return "unavailable"
   })
   const [geoMessage, setGeoMessage] = useState(() => {
+    if (restoredDraft?.manualPickup && restoredDraft.pickup) return "Місце подачі обрано на карті."
     if (typeof window === "undefined") return "Визначаємо ваше місцезнаходження…"
     if (readCachedGeoPosition()) return "Місцезнаходження з попереднього сеансу."
     if (readRememberedGeoPermission() === "denied") {
@@ -1816,7 +1818,7 @@ export default function CustomerFlow({
 
   // Reopen with cached coords: quiet refresh only when OS permission is already granted.
   useEffect(() => {
-    if (geoState !== "success") return
+    if (geoState !== "success" || manualPickupRef.current) return
     let cancelled = false
     const requestGen = geoRequestGenRef.current
     void canRequestGeoSilently().then((ok) => {
@@ -1890,7 +1892,7 @@ export default function CustomerFlow({
               watchId = undefined
             }
             // Telegram Mini App: LM/session pin must survive a WebView geolocation deny.
-            if (!isTelegramMiniApp()) {
+            if (!isTelegramMiniApp() && !manualPickupRef.current) {
               writeRememberedGeoPermission("denied")
               setGeoState("permission-denied")
               setGeoMessage(
@@ -2369,18 +2371,6 @@ export default function CustomerFlow({
     setScreen("tracking")
   }
 
-  const contactAssignedProvider = () => {
-    const phone = currentOrder?.assignedProvider?.phone
-    const telegram = currentOrder?.assignedProvider?.telegram
-    if (phone) {
-      window.location.href = `tel:${phone}`
-      return
-    }
-    if (telegram) {
-      window.location.href = `https://t.me/${telegram.replace(/^@/, "")}`
-    }
-  }
-
   const confirmProposedPrice = async () => {
     if (!orderId || priceConfirming) return
     setPriceConfirming(true)
@@ -2652,7 +2642,7 @@ export default function CustomerFlow({
     case "searching":
       return <SearchingStep orderId={orderId} status={status} order={displayOrder} pickup={pickup} destination={destinationPoint} cancelError={cancelError} cancelling={cancelling} onCancel={cancelOrder} onRetryDispatch={retryOrderDispatch} />
     case "accepted":
-      return <AcceptedStep orderId={orderId} status={status} order={displayOrder} pickup={pickup} destination={destinationPoint} confirming={priceConfirming} confirmError={priceConfirmError} cancelError={cancelError} cancelling={cancelling} onConfirmPrice={confirmProposedPrice} onContact={contactAssignedProvider} onCancel={cancelOrder} />
+      return <AcceptedStep orderId={orderId} status={status} order={displayOrder} pickup={pickup} destination={destinationPoint} confirming={priceConfirming} confirmError={priceConfirmError} cancelError={cancelError} cancelling={cancelling} onConfirmPrice={confirmProposedPrice} onCancel={cancelOrder} />
     case "assigned":
       return <AssignedStep orderId={orderId} status={status} order={displayOrder} pickup={pickup} destination={destinationPoint} isTelegram={isTelegram} cancelError={cancelError} cancelling={cancelling} onTrack={startTracking} onCancel={cancelOrder} />
     case "tracking":

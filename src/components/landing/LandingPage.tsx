@@ -2,7 +2,6 @@ import Icon from "../ui/Icon"
 import DirectoryList from "./DirectoryList"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
-import { type ProviderAvailability } from "../../api/client"
 import LazyRouteMap from "../map/LazyRouteMap"
 import { PomichMapBackground, useSuppressMapAtmosphere } from "../layout/PomichMapShell"
 import { useDirectoryScope } from "../../hooks/useDirectoryScope"
@@ -37,28 +36,6 @@ const GHOST = "var(--pomich-ghost-bg)"
 const LANDING_MAP_CENTER: Point = PICKUP
 const LANDING_DESTINATION: Point = { lat: 48.625, lng: 22.295 }
 
-const landingHeroProviders: ProviderAvailability[] = [
-  {
-    id: "hero-oleksandr",
-    name: "Олександр",
-    status: "online",
-    vehicle: "Volkswagen Transporter",
-    rating: 4.9,
-    etaMinutes: 12,
-    location: { lat: 48.618, lng: 22.282 },
-    specialties: ["tow", "fuel"],
-  },
-  {
-    id: "hero-mykhailo",
-    name: "Михайло",
-    status: "busy",
-    vehicle: "Renault Master",
-    rating: 4.8,
-    etaMinutes: 18,
-    location: { lat: 48.628, lng: 22.301 },
-    specialties: ["battery", "wheel"],
-  },
-]
 
 const landingSteps = [
   ["1", "Оберіть проблему", "Евакуатор, АКБ, шиномонтаж, пальне чи механік."],
@@ -82,7 +59,7 @@ const landingFaq = [
   ],
   [
     "Як стати партнером?",
-    "Натисніть «Надаю послуги», зареєструйте профіль і виходьте на лінію — заявки поруч з’являться у кабінеті.",
+    "Натисніть «Стати партнером», зареєструйте профіль і виходьте на лінію — заявки поруч з’являться у кабінеті.",
   ],
 ] as const
 
@@ -226,7 +203,7 @@ function LandingHeroBackground({
 }) {
   return (
     <PomichMapBackground
-      providers={landingHeroProviders}
+      providers={[]}
       variant="hero"
       fixed
       fadeBottom={theme.heroFadeBottom}
@@ -581,7 +558,7 @@ export default function LandingPage({
               }}
             >
               <LandingButton theme={theme} compact={layoutCompact} className="landing-hero-cta-primary" onClick={() => onSelect("customer")}>Потрібна допомога</LandingButton>
-              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" className="landing-hero-cta-secondary" onClick={() => onSelect("provider")}>Надаю послуги</LandingButton>
+              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" className="landing-hero-cta-secondary" onClick={() => onSelect("provider")}>Стати партнером</LandingButton>
             </div>
           </div>
         </section>
@@ -760,7 +737,7 @@ export default function LandingPage({
             </a>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <LandingButton theme={theme} compact={layoutCompact} onClick={() => onSelect("customer")}>Потрібна допомога</LandingButton>
-              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" onClick={() => onSelect("provider")}>Надаю послуги</LandingButton>
+              <LandingButton theme={theme} compact={layoutCompact} variant="secondary" onClick={() => onSelect("provider")}>Стати партнером</LandingButton>
             </div>
           </div>
         </section>

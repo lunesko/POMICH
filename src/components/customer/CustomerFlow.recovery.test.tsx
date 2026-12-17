@@ -67,6 +67,7 @@ describe("customer failure recovery", () => {
     sessionStorage.setItem("pomichDraft:recovery-client", JSON.stringify({ savedAt: Date.now(), screen: "location", selectedService: "wheel", pickup: { lat: 48.65, lng: 22.3 }, manualPickup: true }))
     render(<CustomerFlow initialService="fuel" />)
     expect(await screen.findByRole("button", { name: "Підтвердити місце" })).toBeVisible()
+    expect(screen.getByText("Місце подачі обрано на карті.")).toBeInTheDocument()
     expect(screen.getByTestId("pickup")).toHaveTextContent("48.65,22.3")
     expect(JSON.parse(sessionStorage.getItem("pomichDraft:recovery-client")!).selectedService).toBe("wheel")
   })
@@ -90,6 +91,15 @@ describe("customer failure recovery", () => {
     expect(await screen.findByText("Партнер у дорозі")).toBeInTheDocument()
     expect(screen.getByTestId("pickup")).toHaveTextContent("48.66,22.31")
     expect(screen.queryByText(/Заявка збережена/)).not.toBeInTheDocument()
+  })
+
+  it("offers retry without displaying an active search when dispatch finds no providers", async () => {
+    persistActiveOrder("PM-EMPTY", "searching")
+    vi.mocked(getOrder).mockResolvedValue({ id: "PM-EMPTY", status: "searching", dispatchState: "NO_PROVIDERS_AVAILABLE", createdAt: new Date().toISOString() })
+    render(<CustomerFlow />)
+    expect(await screen.findByText("Поблизу немає доступних партнерів для цієї послуги.")).toBeVisible()
+    expect(screen.queryByText(/Пошук триває/)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Спробувати ще раз" })).toBeEnabled()
   })
 
   it("does not start a replacement until cancellation is confirmed by the server", async () => {

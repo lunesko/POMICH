@@ -92,6 +92,7 @@ export interface TelegramLocationCoords {
 }
 
 export interface TelegramWebApp {
+  openTelegramLink?: (url: string) => void
   initData?: string
   initDataUnsafe?: {
     user?: TelegramWebAppUser

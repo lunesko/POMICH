@@ -185,6 +185,8 @@ def test_production_runtime_config_accepts_release_settings(monkeypatch) -> None
     monkeypatch.setenv("POMICH_ADMIN_TOKEN", "admin-secret-1234567890-release")
     monkeypatch.setenv("POMICH_PROVIDER_TOKEN", "provider-secret-1234567890-release")
     monkeypatch.setenv("POMICH_CUSTOMER_SESSION_SECRET", "customer-secret-1234567890-release")
+    monkeypatch.setenv("POMICH_ADMIN_SESSION_SECRET", "admin-signing-1234567890-release")
+    monkeypatch.setenv("POMICH_PROVIDER_SESSION_SECRET", "provider-signing-1234567890-release")
     monkeypatch.setenv("POMICH_ENCRYPTION_KEY", __import__("cryptography.fernet", fromlist=["Fernet"]).Fernet.generate_key().decode())
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/pomich_prod")
     monkeypatch.setenv("POMICH_STORAGE_BACKEND", "sql")
@@ -201,6 +203,8 @@ def test_production_runtime_config_rejects_sqlite_and_json_backend(monkeypatch) 
     monkeypatch.setenv("POMICH_ADMIN_TOKEN", "admin-secret-1234567890-release")
     monkeypatch.setenv("POMICH_PROVIDER_TOKEN", "provider-secret-1234567890-release")
     monkeypatch.setenv("POMICH_CUSTOMER_SESSION_SECRET", "customer-secret-1234567890-release")
+    monkeypatch.setenv("POMICH_ADMIN_SESSION_SECRET", "admin-signing-1234567890-release")
+    monkeypatch.setenv("POMICH_PROVIDER_SESSION_SECRET", "provider-signing-1234567890-release")
     monkeypatch.setenv("POMICH_ENCRYPTION_KEY", __import__("cryptography.fernet", fromlist=["Fernet"]).Fernet.generate_key().decode())
     monkeypatch.setenv("DATABASE_URL", "sqlite:///release.db")
     monkeypatch.setenv("POMICH_STORAGE_BACKEND", "json")
@@ -218,6 +222,8 @@ def test_production_runtime_config_requires_telegram_public_url(monkeypatch) -> 
     monkeypatch.setenv("POMICH_ADMIN_TOKEN", "admin-secret-1234567890-release")
     monkeypatch.setenv("POMICH_PROVIDER_TOKEN", "provider-secret-1234567890-release")
     monkeypatch.setenv("POMICH_CUSTOMER_SESSION_SECRET", "customer-secret-1234567890-release")
+    monkeypatch.setenv("POMICH_ADMIN_SESSION_SECRET", "admin-signing-1234567890-release")
+    monkeypatch.setenv("POMICH_PROVIDER_SESSION_SECRET", "provider-signing-1234567890-release")
     monkeypatch.setenv("POMICH_ENCRYPTION_KEY", __import__("cryptography.fernet", fromlist=["Fernet"]).Fernet.generate_key().decode())
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/pomich_prod")
     monkeypatch.setenv("POMICH_STORAGE_BACKEND", "sql")
@@ -247,6 +253,13 @@ def test_fastapi_updates_provider_presence(monkeypatch, tmp_path) -> None:
             "serviceRadiusKm": 7,
         },
     )
+
+    denied = client.patch(
+        "/api/providers/provider-oleksandr/presence", headers=provider_headers,
+        json={"status": "online", "location": {"lat": 48.63, "lng": 22.27}},
+    )
+    assert denied.status_code == 400  # A changed phone needs fresh proof before duty.
+    order_store.verify_provider_phone_otp("provider-oleksandr")
 
     response = client.patch(
         "/api/providers/provider-oleksandr/presence",
@@ -1109,7 +1122,8 @@ def test_fastapi_customer_otp_send_and_confirm(monkeypatch, tmp_path) -> None:
     assert send_response.json()["channel"] == "email"
     assert send_response.json()["devCode"] == "112233"
     assert confirm_response.status_code == 200
-    assert confirm_response.json()["profile"]["verificationStatus"] == "verified"
+    assert confirm_response.json()["profile"]["verificationStatus"] == "unverified"
+    assert confirm_response.json()["profile"]["verification"]["email"] is True
     assert confirm_response.json()["profile"]["verification"]["email"] is True
 
 
@@ -1713,6 +1727,8 @@ def test_map_nearby_orders_excludes_completed_and_cancelled(monkeypatch, tmp_pat
         {"id": "PM-CANCEL", "service": "tow", "status": "cancelled", "customerCoordinates": coords},
     )
     client = TestClient(app)
+    from tests.helpers import eligible_provider
+    eligible_provider("p1")
     provider_headers = _provider_session_headers(client, "p1")
     response = client.get(
         "/api/map/orders/nearby",

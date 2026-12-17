@@ -10,12 +10,14 @@ compose_file="$remote_dir/docker-compose.production.yml"
 env_file="$remote_dir/.env.production"
 new_image="pomich-app:$deploy_sha"
 
+candidate=""
 cleanup() {
+  if [[ -n "$candidate" ]]; then rm -f "$candidate"; fi
   rm -rf "$release_dir" "$remote_archive"
 }
 trap cleanup EXIT
 
-for command_name in docker rsync curl tar; do
+for command_name in docker rsync curl tar python3; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     echo "ERROR: $command_name is required on the production server" >&2
     exit 1
@@ -65,15 +67,24 @@ rollback() {
   if [[ -n "$previous_image" ]]; then
     export POMICH_IMAGE="$previous_image"
     docker compose -f "$compose_file" --env-file "$env_file" stop pomich-worker
-    docker compose -f "$compose_file" --env-file "$env_file" up -d --no-deps pomich-app
+    docker compose -f "$compose_file" --env-file "$env_file" up -d --no-deps pomich-app pomich-worker
   fi
   if command -v nginx >/dev/null; then nginx -t && systemctl reload nginx; fi
   exit "$result"
 }
-trap rollback ERR
 
 docker compose -f "$compose_file" --env-file "$env_file" up -d postgres
 docker compose -f "$compose_file" --env-file "$env_file" build pomich-app
+# Validate a private candidate on the VPS before changing live config or running DDL.
+candidate="$(mktemp "$remote_dir/.env.next.XXXXXXXX")"
+python3 scripts/prepare_session_env.py "$env_file" "$candidate"
+POMICH_ENV_FILE="$candidate" docker compose -f "$compose_file" --env-file "$candidate" run --rm --no-deps -T pomich-app python3 -c 'from bot.api_deps import validate_runtime_config; validate_runtime_config()' </dev/null
+if ! cmp -s "$candidate" "$env_file"; then
+  chown --reference="$env_file" "$candidate"
+  mv -f "$candidate" "$env_file"
+  candidate=""
+fi
+trap rollback ERR
 # Run DDL once before starting the new runtime; production startup performs no DDL.
 # -T </dev/null: avoid eating the SSH `bash -s` script stdin mid-deploy.
 docker compose -f "$compose_file" --env-file "$env_file" run --rm --no-deps -T pomich-app python3 -m bot.migrate </dev/null

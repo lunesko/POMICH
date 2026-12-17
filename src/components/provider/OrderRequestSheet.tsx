@@ -99,7 +99,7 @@ export function OrderRequestSheet({
           </div>
 
           <div className="pomich-order-request-sheet__details">
-            <div><strong>Адреса:</strong> {pin.customerLocation?.trim() || "Адресу не вказано"}</div>
+            <div><strong>Район:</strong> {pin.customerLocation?.trim() || "уточнюється"} · точна адреса після підтвердження ціни</div>
             {detailRows.length > 0
               ? detailRows.map((row) => <div key={row.label}><strong>{row.label}</strong> {row.value}</div>)
               : pin.vehicleState ? <div><strong>Деталі:</strong> {pin.vehicleState}</div> : null}
@@ -138,7 +138,7 @@ export function OrderRequestSheet({
 
         <div ref={actionsRef} className="pomich-order-request-sheet__actions">
           <PrimaryButton
-            label={offerExpired ? "Час вийшов" : "ПРИЙНЯТИ З ЦІНОЮ"}
+            label={offerExpired ? "Час вийшов" : "Прийняти з ціною"}
             loadingLabel="Приймаємо…"
             loading={saving}
             onClick={handleAcceptClick}

@@ -480,3 +480,17 @@ def test_sql_otp_send_confirm_and_failed_attempts_are_persisted(sql_runtime, mon
     assert otp.confirm_customer_verification_code("tg-123", "123456")["verificationStatus"] == "verified"
     with otp_repository.transaction():
         assert "tg-123" not in otp_repository.load()
+
+
+def test_idle_guest_purge_never_rewrites_sql_customer_snapshot(sql_runtime, monkeypatch):
+    from bot import order_store
+    old = "2020-01-01T00:00:00Z"
+    runtime_store.sql_upsert_customer({"id": "guest-expired", "createdAt": old, "updatedAt": old})
+    runtime_store.sql_upsert_customer({"id": "guest-real", "name": "Real", "phone": "+380671234594", "createdAt": old, "updatedAt": old})
+    def reject_bulk_save(*args, **kwargs):
+        raise AssertionError("purge must delete individual SQL rows")
+    monkeypatch.setattr(order_store, "save_customer_profiles", reject_bulk_save)
+    result = order_store.purge_stale_guest_customers()
+    assert result["customerIds"] == ["guest-expired"]
+    assert runtime_store.sql_get_customer("guest-expired") is None
+    assert runtime_store.sql_get_customer("guest-real")["name"] == "Real"
