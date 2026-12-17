@@ -158,3 +158,25 @@ it("restores a newer active order when the local order finished on another devic
   expect(await screen.findByText("Партнер у дорозі")).toBeInTheDocument()
   expect(readActiveOrder()?.orderId).toBe("PM-NEW-ACTIVE")
 })
+
+it("offers login for an existing phone and keeps the selected service", async () => {
+  const login = vi.fn()
+  const profile = { ...verifiedProfile, phone: "", verificationStatus: "unverified" }
+  session.mockResolvedValue({ customerId: profile.id, token: "test-token", profile })
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "phone_already_registered" }), { status: 409 })))
+  try {
+    render(<CustomerFlow initialService="battery" onExistingPhone={login} />)
+    await screen.findByText("Контакт для заявки")
+    const input = document.querySelector('input[type="tel"]')!
+    fireEvent.change(input, { target: { value: "671112233" } })
+    fireEvent.click(screen.getByRole("button", { name: "Зберегти профіль" }))
+    const button = await screen.findByRole("button", { name: "Увійти за цим номером" })
+    expect(screen.getByRole("alert")).toHaveTextContent("уже зареєстровано")
+    fireEvent.click(button)
+    expect(login).toHaveBeenCalledWith("+380671112233", "battery")
+    fireEvent.change(input, { target: { value: "671112234" } })
+    expect(screen.queryByRole("button", { name: "Увійти за цим номером" })).toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

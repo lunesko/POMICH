@@ -225,6 +225,56 @@ describe('POMICH role-based flows', () => {
     expect(screen.getByText('Стартер мовчить')).toBeInTheDocument()
   }, 15000)
 
+  it('recovers a registered phone from a guest order without restoring the guest again', async () => {
+    const user = userEvent.setup()
+    let shared = false
+    const profile = { ...verifiedTestProfile, id: 'returning-user' }
+    const account = { customerId: profile.id, profile, preferredRole: 'customer', rolesRegistered: ['customer'], clientRegistered: true, providerRegistered: false, needsOnboarding: false }
+    vi.stubGlobal('fetch', mockRegisteredCustomerFetch(url => {
+      if (shared && url.includes('/auth/customer/phone/login/send')) {
+        return Promise.resolve({ ok: true, json: async () => ({ ok: true, channel: 'telegram', expiresAt: new Date(Date.now() + 600000).toISOString() }) })
+      }
+      if (url.includes('/auth/customer/phone/login/confirm')) {
+        return Promise.resolve({ ok: true, json: async () => ({
+          role: 'customer', subjectId: profile.id, customerId: profile.id, accessToken: TEST_CUSTOMER_TOKEN,
+          expiresAt: Math.floor(Date.now() / 1000) + 3600, profile, account,
+        }) })
+      }
+      if (url.includes('/users/returning-user/account')) return Promise.resolve({ ok: true, json: async () => account })
+      if (url.includes('/users/') && url.includes('/account')) {
+        return Promise.resolve({ ok: true, json: async () => ({
+          customerId: 'guest-test', preferredRole: '', rolesRegistered: [], clientRegistered: false,
+          providerRegistered: false, needsOnboarding: true,
+          profile: { id: 'guest-test', name: 'Тест', phone: '', verificationStatus: 'unverified' },
+        }) })
+      }
+      const detail = url.includes('/customers/') && url.includes('/profile') ? 'phone_already_registered'
+        : url.includes('/auth/customer/phone/login/send') ? 'telegram_contact_required' : null
+      if (detail) return Promise.resolve({ ok: false, status: 409, json: async () => ({ detail }) })
+      return undefined
+    }))
+    renderApp()
+    await user.click(await screen.findByRole('button', { name: /^Акумулятор/ }))
+    const name = await screen.findByPlaceholderText(/Ваше ім.я/)
+    await user.clear(name)
+    await user.type(name, 'Тест')
+    await user.type(document.querySelector('input[type="tel"]')!, '671112233')
+    await user.click(screen.getByRole('button', { name: 'Зберегти профіль' }))
+    await user.click(await screen.findByRole('button', { name: 'Увійти за цим номером' }))
+    const send = await screen.findByRole('button', { name: 'Надіслати код' })
+    expect(send).toBeEnabled()
+    expect(document.querySelector('input[type="tel"]')).toHaveValue('67 111 22 33')
+    await user.click(send)
+    expect(await screen.findByRole('link', { name: 'Відкрити бота для підтвердження' }))
+      .toHaveAttribute('href', 'https://t.me/pomich_ua_bot?start=phone')
+    shared = true
+    await user.click(send)
+    await user.type(await screen.findByPlaceholderText('6 цифр з Telegram'), '123456')
+    await user.click(screen.getByRole('button', { name: 'Підтвердити' }))
+    expect(await screen.findByRole('button', { name: 'Підтвердити місце' })).toBeVisible()
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('pomichDraft:returning-user')!).selectedService).toBe('battery'))
+  })
+
   it.each([
     ['Евакуатор', 'tow'],
     ['Акумулятор', 'battery'],

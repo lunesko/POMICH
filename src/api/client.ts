@@ -968,7 +968,8 @@ export async function updateCustomerProfile(customerId: string, payload: Partial
   })
 
   if (!response.ok) {
-    throw new Error(await parseApiError(response, "Не вдалося зберегти профіль. Спробуйте ще раз."))
+    const details = await parseApiErrorDetails(response, "Не вдалося зберегти профіль. Спробуйте ще раз.")
+    throw new ApiRequestError(details.message, { status: response.status, code: details.code })
   }
 
   return response.json() as Promise<CustomerProfile>
