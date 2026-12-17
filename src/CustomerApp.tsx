@@ -216,6 +216,7 @@ export default function CustomerApp() {
   // Phone OTP login is web-only; Telegram WebApp auth uses initData → tg-{id} session.
 
   const [customerToken, setCustomerToken] = useState<string | undefined>()
+  const [recoveryPhone, setRecoveryPhone] = useState<string>()
   const [landingService, setLandingService] = useState<ServiceKey>()
   const consumeLandingService = useCallback(() => setLandingService(undefined), [])
 
@@ -706,13 +707,14 @@ export default function CustomerApp() {
     }
   }, [showCabinet, role, account?.customerId, account?.profile?.city, customerToken])
 
-  if ((!skipOnboarding || forceRolePicker) && showOnboarding) {
+  if ((!skipOnboarding || forceRolePicker || recoveryPhone) && showOnboarding) {
     return (
       <OnboardingGate
         key={forceRolePicker ? `role-picker-${rolePickerKey}` : `onboarding-${onboardingSessionKey}-${loginMode ? "login" : "flow"}`}
         skip={false}
         startAtRoleSelect={startAtRoleSelect || forceRolePicker}
         loginMode={loginMode}
+        recoveryPhone={loginMode && pendingRole === "customer" ? recoveryPhone : undefined}
         initialRole={pendingRole}
         preservedAccount={
           forceRolePicker
@@ -723,6 +725,8 @@ export default function CustomerApp() {
             : undefined
         }
         onShowLanding={() => {
+          setRecoveryPhone(undefined)
+          setLandingService(undefined)
           setForceRolePicker(false)
           setShowOnboarding(false)
           setStartAtRoleSelect(false)
@@ -732,6 +736,7 @@ export default function CustomerApp() {
         }}
         onLogout={handleLogout}
         onReady={({ role: readyRole, account: readyAccount, customerToken: readyToken }) => {
+          setRecoveryPhone(undefined)
           const nextAccount = enrichPartnerAccountStatus(readyAccount)
           setAccount(nextAccount)
           setCustomerToken(readyToken)
@@ -927,7 +932,17 @@ export default function CustomerApp() {
           />
         ) : (
           <FlowSuspense>
-            <CustomerFlow onLogout={handleLogout} initialService={landingService} onInitialServiceConsumed={consumeLandingService} />
+            <CustomerFlow onLogout={handleLogout} initialService={landingService} onInitialServiceConsumed={consumeLandingService}
+              onExistingPhone={(phone, service) => {
+                setLandingService(service)
+                setRecoveryPhone(phone)
+                setPendingRole("customer")
+                setStartAtRoleSelect(false)
+                setLoginMode(true)
+                setShowOnboarding(true)
+                setShowLanding(false)
+                setShowCabinet(false)
+              }} />
           </FlowSuspense>
         )}
       </AppShell>

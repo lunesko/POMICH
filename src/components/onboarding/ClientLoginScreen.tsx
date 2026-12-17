@@ -17,6 +17,7 @@ import { PrimaryButton } from "../ui/PrimaryButton"
 import { ThemeToggle } from "../ui/ThemeToggle"
 
 interface ClientLoginScreenProps {
+  initialPhone?: string
   role?: "customer" | "provider"
   saving?: boolean
   error?: string
@@ -57,10 +58,11 @@ function isOtpSendLimitError(error: unknown): boolean {
   return /send_cooldown|rate_limit|забагато спроб|уже надіслано|429/i.test(message)
 }
 
-export default function ClientLoginScreen({ role = "customer", saving, error: externalError, onSubmit, onRegister, onBack }: ClientLoginScreenProps) {
+export default function ClientLoginScreen({ initialPhone, role = "customer", saving, error: externalError, onSubmit, onRegister, onBack }: ClientLoginScreenProps) {
   const botUsername = role === "provider" ? "pomich_help_bot" : "pomich_ua_bot"
   const [rememberMe, setRememberMe] = useState(false)
-  const [phone, setPhone] = useState("")
+  const [phone, setPhone] = useState(initialPhone ?? "")
+  const [needsContact, setNeedsContact] = useState(false)
   const [code, setCode] = useState("")
   const [phoneError, setPhoneError] = useState<string>()
   const [error, setError] = useState<string>()
@@ -126,6 +128,7 @@ export default function ClientLoginScreen({ role = "customer", saving, error: ex
     }
     setPhoneError(undefined)
     setError(undefined)
+    setNeedsContact(false)
     setSending(true)
     try {
       const response = await sendCustomerPhoneLoginCode(validation.e164, role)
@@ -138,7 +141,9 @@ export default function ClientLoginScreen({ role = "customer", saving, error: ex
       })
       setCode("")
     } catch (err) {
-      if (isOtpSendLimitError(err)) {
+      if (err instanceof ApiRequestError && (err.code === "telegram_contact_required" || err.code === "telegram_not_linked")) {
+        setNeedsContact(true)
+      } else if (isOtpSendLimitError(err)) {
         const retryAfter =
           err instanceof ApiRequestError && typeof err.retryAfterSeconds === "number"
             ? err.retryAfterSeconds
@@ -217,6 +222,7 @@ export default function ClientLoginScreen({ role = "customer", saving, error: ex
           value={phone}
           onChange={(next) => {
             const previous = phone
+            setNeedsContact(false)
             setPhone(next)
             if (phoneError) setPhoneError(undefined)
             if (error) setError(undefined)
@@ -285,6 +291,15 @@ export default function ClientLoginScreen({ role = "customer", saving, error: ex
 
       <RememberSessionField checked={rememberMe} onChange={setRememberMe} disabled={busy} />
 
+      {needsContact && (
+        <div role="alert" className="pomich-form-error">
+          Telegram ще не підтвердив цей номер. У боті натисніть «Поділитися номером».
+          Перевірте, що номер у Telegram збігається з введеним, поверніться та натисніть «Надіслати код».
+          <a className="pomich-cabinet-chip-btn" href={`https://t.me/${botUsername}?start=phone`} target="_blank" rel="noreferrer">
+            Відкрити бота для підтвердження
+          </a>
+        </div>
+      )}
       {displayError ? <div className="pomich-form-error">{displayError}</div> : null}
 
       <button type="button" className="pomich-cabinet-chip-btn" onClick={onRegister}>

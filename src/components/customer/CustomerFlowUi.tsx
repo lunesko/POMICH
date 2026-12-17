@@ -288,10 +288,14 @@ export function CustomerTrustPanel({
   saving,
   error,
   onVerify,
+  registeredPhone,
+  onLogin,
 }: {
   profile: CustomerProfile
   saving: boolean
   error?: string
+  registeredPhone?: string
+  onLogin?: (phone: string) => void
   onVerify: (profile: CustomerProfile) => void
 }) {
   const [draft, setDraft] = useState({
@@ -378,10 +382,16 @@ export function CustomerTrustPanel({
         </div>
       </div>
 
+      {registeredPhone && registeredPhone === draft.phone && onLogin ? (
+        <button type="button" className="pomich-cabinet-chip-btn" onClick={() => onLogin(registeredPhone)}>
+          Увійти за цим номером
+        </button>
+      ) : (
       <button onClick={() => onVerify({ ...profile, ...draft })} disabled={saving || !draftComplete} style={{ minHeight: 42, borderRadius: 14, border: "none", background: saving || !draftComplete ? GHOST : BRAND, color: saving || !draftComplete ? MUTED : "#fff", fontFamily: "inherit", fontWeight: 950, cursor: saving || !draftComplete ? "not-allowed" : "pointer" }}>
         {saving ? "Зберігаємо…" : "Зберегти профіль"}
       </button>
-      {error ? <div style={{ background: "var(--pomich-error-bg)", color: "var(--pomich-error-text)", borderRadius: 12, padding: 10, fontSize: 12, fontWeight: 850 }}>{error}</div> : null}
+      )}
+      {error && (!registeredPhone || registeredPhone === draft.phone) ? <div role="alert" style={{ background: "var(--pomich-error-bg)", color: "var(--pomich-error-text)", borderRadius: 12, padding: 10, fontSize: 12, fontWeight: 850 }}>{error}</div> : null}
     </div>
   )
 }

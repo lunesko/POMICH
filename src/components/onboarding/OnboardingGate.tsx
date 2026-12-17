@@ -59,6 +59,7 @@ interface OnboardingGateProps {
   /** When set, skip boot and show role picker immediately (e.g. user clicked «Зареєструватися»). */
   startAtRoleSelect?: boolean
   /** Returning user via «Увійти» or Telegram reopen — restore session and skip re-registration when possible. */
+  recoveryPhone?: string
   loginMode?: boolean
   /** In-memory account kept during «Змінити роль» so API re-fetch cannot drop registration flags. */
   preservedAccount?: UserAccountStatus | null
@@ -112,7 +113,7 @@ function resolveMergedAccountStatus(
   return mergeAccountProfile(status, storedProfile)
 }
 
-export default function OnboardingGate({ skip, startAtRoleSelect, loginMode = false, preservedAccount, initialRole, onReady, onShowLanding, onLogout }: OnboardingGateProps) {
+export default function OnboardingGate({ skip, startAtRoleSelect, recoveryPhone, loginMode = false, preservedAccount, initialRole, onReady, onShowLanding, onLogout }: OnboardingGateProps) {
   const telegramContext = useMemo(() => getTelegramContext(), [])
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
@@ -233,6 +234,11 @@ export default function OnboardingGate({ skip, startAtRoleSelect, loginMode = fa
           return
         }
 
+        // An existing guest session must not bypass explicit account recovery.
+        if (recoveryPhone && shouldUsePhoneLogin(loginMode, telegramContext)) {
+          setPhase("login-client")
+          return
+        }
         // Web «Увійти» / partner re-login must not mint a fresh guest before phone OTP.
         if (shouldUsePhoneLogin(loginMode, telegramContext)) {
           const stored = readStoredCustomerAuthSession({ telegramChatId: telegramContext.chatId })
@@ -318,7 +324,7 @@ export default function OnboardingGate({ skip, startAtRoleSelect, loginMode = fa
     return () => {
       cancelled = true
     }
-  }, [skip, startAtRoleSelect, loginMode, preservedAccount, telegramContext.chatId, telegramContext.initData, initialPreferredRole])
+  }, [skip, startAtRoleSelect, recoveryPhone, loginMode, preservedAccount, telegramContext.chatId, telegramContext.initData, initialPreferredRole])
 
   const handleRoleSelect = async (role: Extract<Role, "customer" | "provider">) => {
     if (saving) return
@@ -731,6 +737,7 @@ export default function OnboardingGate({ skip, startAtRoleSelect, loginMode = fa
   if (phase === "login-client") {
     return (
       <ClientLoginScreen
+        initialPhone={recoveryPhone}
         role={pendingLoginRole ?? initialPreferredRole ?? "customer"}
         saving={saving}
         error={error}

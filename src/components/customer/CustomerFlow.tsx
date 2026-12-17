@@ -1,7 +1,7 @@
 import { SecondaryButton } from "../ui/SecondaryButton"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import "./CustomerFlowUx.css"
-import { cancelOrder as cancelOrderRequest, confirmOrderPrice, createOrder, getCustomerOrders, getMapProviders, getOrder, getTelegramSession, messageFromFetchError, retryDispatch, submitOrderReview, updateCustomerProfile, type AuthSession, type CustomerProfile, type OrderResponse, type ProviderAvailability } from "../../api/client"
+import { ApiRequestError, cancelOrder as cancelOrderRequest, confirmOrderPrice, createOrder, getCustomerOrders, getMapProviders, getOrder, getTelegramSession, messageFromFetchError, retryDispatch, submitOrderReview, updateCustomerProfile, type AuthSession, type CustomerProfile, type OrderResponse, type ProviderAvailability } from "../../api/client"
 import OrderSupport from "./OrderSupport"
 import useApproachOrder from "../../hooks/useApproachOrder"
 import { RideScreen, RideScreenFooterContext } from "../layout/RideScreen"
@@ -42,9 +42,11 @@ export default function CustomerFlow({
   onLogout,
   initialService,
   onInitialServiceConsumed,
+  onExistingPhone,
 }: {
   onLogout?: () => void
   initialService?: ServiceKey
+  onExistingPhone?: (phone: string, service: ServiceKey) => void
   onInitialServiceConsumed?: () => void
 } = {}) {
   const confirm = useConfirmDialog()
@@ -149,6 +151,7 @@ export default function CustomerFlow({
     return enrichProfileWithTelegram(undefined, telegramContext, initialCustomerId)
   })
   const [customerVerificationSaving, setCustomerVerificationSaving] = useState(false)
+  const [registeredPhone, setRegisteredPhone] = useState<string>()
   const [customerVerificationError, setCustomerVerificationError] = useState<string | undefined>()
   const userInitiatedCancelRef = useRef(false)
 
@@ -960,6 +963,7 @@ export default function CustomerFlow({
       return
     }
 
+    setRegisteredPhone(undefined)
     setCustomerVerificationSaving(true)
     setCustomerVerificationError(undefined)
     try {
@@ -977,8 +981,13 @@ export default function CustomerFlow({
         window.localStorage.setItem("pomichClientName", savedProfile.name || "")
         window.localStorage.setItem("pomichClientVerification", savedProfile.verificationStatus || "unverified")
       }
-    } catch {
-      setCustomerVerificationError("Не вдалося зберегти профіль. Перевірте з'єднання.")
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.code === "phone_already_registered") {
+        setRegisteredPhone(phoneValidation.e164)
+        setCustomerVerificationError(err.message)
+      } else {
+        setCustomerVerificationError(messageFromFetchError(err, "Не вдалося зберегти профіль. Спробуйте ще раз."))
+      }
     } finally {
       setCustomerVerificationSaving(false)
     }
@@ -1188,7 +1197,9 @@ export default function CustomerFlow({
               telegramBotKind="customer" onVerified={setCustomerProfile} />
           ) : (
             <CustomerTrustPanel profile={customerProfile} saving={customerVerificationSaving}
-              error={customerVerificationError} onVerify={verifyCustomerProfile} />
+              error={customerVerificationError} onVerify={verifyCustomerProfile}
+              registeredPhone={registeredPhone}
+              onLogin={!isTelegram && onExistingPhone ? (phone) => onExistingPhone(phone, selectedService) : undefined} />
           )}
         </RideScreen>
       )
