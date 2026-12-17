@@ -7,7 +7,7 @@ import ServiceArtwork from "../ui/ServiceArtwork"
 import { type ServiceKey } from "../../lib/pomichDomain"
 import { homeProblemCards, homeOtherProblemCards, nearbyProvidersFor, type Point } from "../../lib/constants"
 import { CitySelect } from "../ui/CitySelect"
-import { BRAND, CARD, SELECTED, StepBadge, LocationRow, SheetDivider, CurrentLocationCard, AvailabilityPanel } from "./CustomerFlowUi"
+import { BRAND, CARD, SELECTED, StepBadge, LocationRow, SheetDivider, CurrentLocationCard } from "./CustomerFlowUi"
 
 export default function HomeStep({
   pickup,
@@ -145,7 +145,7 @@ export default function HomeStep({
             label="Місто сервісу"
           />
 
-          <AvailabilityPanel pickup={pickup} providers={providers} loading={providersLoading} />
+          {providersLoading && <p role="status">Перевіряємо партнерів…</p>}
         </div>
       </div>
 
