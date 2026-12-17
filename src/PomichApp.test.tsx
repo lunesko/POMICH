@@ -2061,10 +2061,9 @@ describe('POMICH role-based flows', () => {
 
     await openCustomerHome(user)
 
-    expect(await screen.findByText('2 на лінії поруч')).toBeInTheDocument()
-    // Subtitle uses a middle-dot separator; match name from the live availability list.
-    expect(await screen.findByText(/Олександр · Volkswagen Transporter/i)).toBeInTheDocument()
-    expect(screen.getByText(/Михайло · Renault Master/i)).toBeInTheDocument()
+    expect((await screen.findAllByText('2 поруч')).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Олександр · Volkswagen Transporter/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Михайло · Renault Master/i)).not.toBeInTheDocument()
   })
 
   it('lets a provider go on duty before seeing offers', async () => {
