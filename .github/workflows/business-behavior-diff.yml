@@ -1,0 +1,63 @@
+name: Business Behavior Diff
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: behavior-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Compare order behavior
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test report classification
+        working-directory: candidate
+        run: python -m unittest tests.test_business_behavior_diff_report
+      - name: Collect baseline and PR observations
+        env:
+          POMICH_SKIP_LOCAL_ENV: '1'
+        run: |
+          set -euo pipefail
+          failed=0
+          for side in baseline candidate; do
+            SIDE="$side" bash -eu -o pipefail <<'PROBE' || failed=1
+          side="$SIDE"
+              cd "$GITHUB_WORKSPACE/$side"
+              cp "$GITHUB_WORKSPACE/candidate/scripts/business_behavior_probe.py" tests/_pr_behavior_probe.py
+              python -m venv "$RUNNER_TEMP/behavior-venv-$side"
+              py="$RUNNER_TEMP/behavior-venv-$side/bin/python"
+              "$py" -m pip install --disable-pip-version-check -r requirements-dev.txt
+              POMICH_BEHAVIOR_OUTPUT="$RUNNER_TEMP/behavior-$side.json" "$py" -m pytest -q tests/_pr_behavior_probe.py
+          PROBE
+          done
+          exit "$failed"
+      - name: Publish the comparison
+        if: always()
+        working-directory: candidate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python scripts/business_behavior_diff.py \
+            "$RUNNER_TEMP/behavior-baseline.json" "$RUNNER_TEMP/behavior-candidate.json" \
+            --base-sha "$BASE_SHA" --head-sha "$HEAD_SHA" >> "$GITHUB_STEP_SUMMARY"
