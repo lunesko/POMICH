@@ -145,6 +145,7 @@ export default function CustomerApp() {
   const isMobile = useMediaQuery(mediaQueries.mobile)
   const adminToken = useMemo(() => getStoredQueryToken("adminToken", "pomichAdminToken"), [])
   const providerToken = useMemo(() => getStoredQueryToken("providerToken", "pomichProviderToken"), [])
+  const [towEntry] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("service") === "tow")
   const initialRole = useMemo<Role | null>(() => {
     if (typeof window === "undefined") return null
     if (isAdminEntryLocation()) return "admin"
@@ -154,6 +155,7 @@ export default function CustomerApp() {
     }
     const queryRole = new URLSearchParams(window.location.search).get("role")
     if (queryRole === "customer" || queryRole === "provider") return queryRole
+    if (towEntry) return "customer"
     const entryRole = resolveEntryRole()
     if (entryRole) return entryRole
     // Clean URL (pomich.help): restore last role so refresh mid-order does not dump to landing.
@@ -174,7 +176,7 @@ export default function CustomerApp() {
       }
     }
     return null
-  }, [telegramContext.botKind, telegramContext.chatId, telegramContext.initData, telegramLoggedOut])
+  }, [telegramContext.botKind, telegramContext.chatId, telegramContext.initData, telegramLoggedOut, towEntry])
 
   const { role, setRole, showOnboarding, setShowOnboarding, pendingRole, setPendingRole, startAtRoleSelect, setStartAtRoleSelect, loginMode, setLoginMode, showLanding, setShowLanding, showCabinet, setShowCabinet, cabinetInitialEditing, setCabinetInitialEditing, forceRolePicker, setForceRolePicker, rolePickerKey, setRolePickerKey, onboardingSessionKey, setOnboardingSessionKey, entryScreen, setEntryScreen, cabinetFocus, setCabinetFocus, providerEntryScreen, setProviderEntryScreen } = useAppNavigation({
     role: initialRole,
@@ -216,7 +218,10 @@ export default function CustomerApp() {
   // Phone OTP login is web-only; Telegram WebApp auth uses initData → tg-{id} session.
 
   const [customerToken, setCustomerToken] = useState<string | undefined>()
-  const [landingService, setLandingService] = useState<ServiceKey>()
+  const [landingService, setLandingService] = useState<ServiceKey | undefined>(towEntry && initialRole === "customer" ? "tow" : undefined)
+  useEffect(() => {
+    if (towEntry && initialRole === "customer") persistActiveAppRole("customer")
+  }, [towEntry, initialRole])
   const consumeLandingService = useCallback(() => setLandingService(undefined), [])
 
   const compact = telegramContext.isTelegram || isMobile

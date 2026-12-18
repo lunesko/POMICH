@@ -876,7 +876,7 @@ export default function CustomerFlow({
       setCurrentOrder(response)
       setStatus(nextStatus)
       if (response.id) persistActiveOrder(response.id, nextStatus)
-      setScreen("searching")
+      setScreen(screenForOrderStatus(nextStatus))
     } catch {
       setScreen("error")
     } finally {
@@ -1079,16 +1079,19 @@ export default function CustomerFlow({
   }, [orderId, customerId, customerAuthToken, currentOrder?.customerId, currentOrder?.customerReview?.rating, customerReviewSaving])
 
   const { isTelegram, haptic } = useTelegramUx()
-  const needsContact = ["location", "destination", "details", "review"].includes(screen) && !isCustomerReadyForOrder(customerProfile)
+  const webTow = selectedService === "tow" && !isTelegram
+  const contactScreens = webTow ? ["details", "review"] : ["location", "destination", "details", "review"]
+  const needsContact = contactScreens.includes(screen) && !isCustomerReadyForOrder(customerProfile)
 
   const goBackScreen = useCallback(() => {
     haptic("light")
-    if (needsContact || screen === "location") setScreen("home")
+    if (needsContact && webTow) setScreen("destination")
+    else if (needsContact || screen === "location") setScreen("home")
     else if (screen === "destination") setScreen("location")
     else if (screen === "details") setScreen(serviceRequiresDestination(selectedService) ? "destination" : "location")
     else if (screen === "review") setScreen("details")
     else setScreen("home")
-  }, [needsContact, screen, haptic, selectedService])
+  }, [needsContact, webTow, screen, haptic, selectedService])
 
   const mainButtonOnClick = useCallback(() => {
     switch (screen) {
@@ -1182,10 +1185,10 @@ export default function CustomerFlow({
       return (
         <RideScreen pickup={pickup} defaultSnap="expanded">
           <StepBack onBack={goBackScreen} hide={nativeStepBack} />
-          <SheetHeading title="Контакт для заявки" subtitle="Підтвердьте номер, щоб партнер міг зв’язатися з вами. Обрану послугу збережено." />
+          <SheetHeading title="Контакт для заявки" subtitle="Підтвердьте номер, щоб партнер міг зв’язатися з вами. Дані заявки збережено." />
           {isCustomerProfileComplete(customerProfile) && customerAuthToken ? (
             <OtpVerificationPanel profile={customerProfile} customerToken={customerAuthToken} isTelegram={isTelegram}
-              telegramBotKind="customer" onVerified={setCustomerProfile} />
+              allowSms={webTow} telegramBotKind="customer" onVerified={setCustomerProfile} />
           ) : (
             <CustomerTrustPanel profile={customerProfile} saving={customerVerificationSaving}
               error={customerVerificationError} onVerify={verifyCustomerProfile} />

@@ -28,6 +28,7 @@ const providerErrorMessages: Record<string, string> = {
   send_cooldown: 'Код уже надіслано нещодавно. Зачекайте близько хвилини й спробуйте знову.',
   invalid_channel: 'Невірний канал підтвердження.',
   telegram_unavailable: 'Telegram недоступний. Спробуйте email.',
+  sms_unavailable: "SMS тимчасово недоступні. Спробуйте пізніше або оберіть Telegram.",
   telegram_not_linked:
     'Відкрийте @pomich_ua_bot або @pomich_help_bot, надішліть /start. Код прийде в той самий бот — це підтвердження телефону, не нова реєстрація.',
   telegram_contact_required:
@@ -976,7 +977,7 @@ export async function updateCustomerProfile(customerId: string, payload: Partial
 
 export interface CustomerVerifySendResponse {
   ok: boolean
-  channel: 'telegram' | 'email'
+  channel: 'telegram' | 'email' | 'sms'
   expiresAt: string
   expiresInSeconds: number
   cooldownSeconds?: number
@@ -993,7 +994,7 @@ export interface CustomerVerifyConfirmResponse {
 }
 
 export async function sendCustomerVerificationCode(
-  payload: { channel: 'telegram' | 'email'; phone?: string; email?: string; telegramBotKind?: 'customer' | 'provider' },
+  payload: { channel: 'telegram' | 'email' | 'sms'; phone?: string; email?: string; telegramBotKind?: 'customer' | 'provider' },
   customerToken?: string,
 ) {
   const response = await fetchApi(`${getBaseUrl()}/auth/customer/verify/send`, {

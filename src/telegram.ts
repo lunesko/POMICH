@@ -272,6 +272,7 @@ export function clearEntryScreenParam() {
 }
 
 const PUBLIC_EPHEMERAL_QUERY_KEYS = [
+  "service",
   "role",
   "screen",
   "tgBot",

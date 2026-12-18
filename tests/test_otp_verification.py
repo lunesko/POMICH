@@ -817,3 +817,44 @@ def test_otp_rejects_phone_changed_after_send(otp_env, monkeypatch):
     update_customer_profile("tg-proof-change", {"phone": "+380671234583"}, customer_path)
     with pytest.raises(otp_verification.OtpVerificationError):
         otp_verification.confirm_customer_verification_code("tg-proof-change", "123456", customer_store_path=customer_path)
+
+
+def test_sms_delivery_failure_does_not_leave_confirmable_code(otp_env, monkeypatch):
+    customer_path, _ = otp_env
+    update_customer_profile("sms-driver", {"name": "Driver", "phone": "+380671112238"}, customer_path)
+    monkeypatch.setattr(otp_verification, "_generate_otp_code", lambda: "654321")
+
+    def unavailable(phone, code):
+        raise otp_verification.SmsUnavailable()
+
+    monkeypatch.setattr(otp_verification, "send_sms_code", unavailable)
+    with pytest.raises(otp_verification.OtpVerificationError) as failure:
+        otp_verification.send_customer_verification_code("sms-driver", "sms", customer_store_path=customer_path)
+    assert failure.value.code == "sms_unavailable"
+    with pytest.raises(otp_verification.OtpVerificationError):
+        otp_verification.confirm_customer_verification_code("sms-driver", "654321", customer_store_path=customer_path)
+    assert get_customer_profile("sms-driver", customer_path)["verificationStatus"] != "verified"
+
+
+@pytest.mark.parametrize("recipient_result,accepted", [
+    ({"response_code": 0, "message_id": "test-message"}, True),
+    ({"response_code": 406, "message_id": None}, False),
+])
+def test_sms_gateway_checks_recipient_result(monkeypatch, recipient_result, accepted):
+    import httpx
+    from bot import sms_delivery
+
+    monkeypatch.setenv("POMICH_TURBOSMS_TOKEN", "synthetic")
+    monkeypatch.setenv("POMICH_TURBOSMS_SENDER", "Test")
+
+    def post(url, *, headers, json, timeout):
+        assert headers["Authorization"] == "Bearer synthetic"
+        assert json == {"recipients": ["380671112238"], "sms": {"sender": "Test", "text": "Kod POMICH: 654321"}}
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"response_result": [recipient_result]})
+
+    monkeypatch.setattr(sms_delivery.httpx, "post", post)
+    if accepted:
+        sms_delivery.send_sms_code("380671112238", "654321")
+    else:
+        with pytest.raises(sms_delivery.SmsUnavailable):
+            sms_delivery.send_sms_code("380671112238", "654321")

@@ -1772,3 +1772,53 @@ def test_support_case_owner_only_and_admin_resolution(monkeypatch, tmp_path):
     own_ticket = client.get(path, headers=owner).json()[0]
     assert own_ticket["status"] == "resolved"
     assert own_ticket["resolution"] == response.json()["resolution"]
+
+
+def test_web_tow_sms_replay_and_reopen(monkeypatch, tmp_path):
+    from bot import otp_verification
+
+    monkeypatch.setenv("POMICH_RUNTIME", "dev")
+    monkeypatch.setenv("POMICH_ADMIN_TOKEN", ADMIN_TOKEN)
+    monkeypatch.setenv("POMICH_CUSTOMER_SESSION_SECRET", CUSTOMER_SESSION_SECRET)
+    monkeypatch.setattr(otp_verification, "_default_otp_store_path", lambda: tmp_path / "codes.json")
+    mailbox = {}
+    monkeypatch.setattr(otp_verification, "send_sms_code", mailbox.__setitem__)
+    _use_provider_auth(monkeypatch)
+    order_store.save_providers([_api_provider("tow-partner", 48.6218, 22.2879)])
+    customer = TestClient(app, base_url="https://testserver")
+    ops = TestClient(app)
+    provider = _provider_session_headers(ops, "tow-partner")
+    admin = _admin_session_headers(ops)
+
+    assert "service=tow" in customer.get("/evakuator").text
+    session = customer.post("/api/auth/customer/guest/session", json={}).json()
+    owner = {"Authorization": f"Bearer {session['accessToken']}"}
+    order_store.update_customer_profile(session["customerId"], {"name": "Test Driver", "phone": "+380671112239"})
+    payload = valid_tow_order()
+    headers = {**owner, "Idempotency-Key": "web-tow-retry"}
+    assert customer.post("/api/orders", headers=headers, json=payload).status_code == 403
+    sent = customer.post("/api/auth/customer/verify/send", headers=owner, json={"channel": "sms"})
+    assert sent.status_code == 200, sent.text
+    confirmation = customer.post("/api/auth/customer/verify/confirm", headers=owner, json={"code": mailbox["380671112239"]})
+    assert confirmation.json()["profile"]["verification"]["phone"] is True
+    created = customer.post("/api/orders", headers=headers, json=payload)
+    assert created.status_code == 201, created.text
+    order_id = created.json()["id"]
+    offer, = ops.get("/api/providers/tow-partner/offers", headers=provider).json()
+    accepted = ops.post(f"/api/providers/tow-partner/offers/{offer['id']}/accept", headers=provider, json={"proposedPrice": 700})
+    assert accepted.status_code == 200, accepted.text
+    replay = customer.post("/api/orders", headers=headers, json=payload)
+    assert replay.json()["id"] == order_id
+    assert replay.json()["status"] == "accepted"
+
+    reopened = TestClient(app, base_url="https://testserver", cookies=customer.cookies)
+    restored = reopened.post("/api/auth/browser/restore", json={"role": "customer"})
+    assert restored.json()["customerId"] == session["customerId"]
+    snapshot = reopened.get(f"/api/orders/{order_id}", headers={"Authorization": f"Bearer {restored.json()['accessToken']}"}).json()
+    partner_rows = ops.get("/api/providers/tow-partner/orders", headers=provider).json()
+    support_rows = ops.get("/api/orders", headers=admin).json()
+    for view in (snapshot, *partner_rows, *support_rows):
+        assert (view["id"], view["assignedProviderId"], view["status"]) == (order_id, "tow-partner", "accepted")
+        assert view["customerCoordinates"] == payload["customerCoordinates"]
+        assert view["destinationCoordinates"] == payload["destinationCoordinates"]
+    assert len(partner_rows) == len(support_rows) == 1
