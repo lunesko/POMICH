@@ -755,6 +755,8 @@ def build_admin_settings_payload() -> dict:
 
 
 def otp_http_status(code: str) -> int:
+    if code == "sms_unavailable":
+        return 503
     if code in {"rate_limit_exceeded", "send_cooldown"}:
         return 429
     return 400

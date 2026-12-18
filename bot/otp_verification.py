@@ -14,6 +14,7 @@ from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from bot.sms_delivery import SmsUnavailable, send_sms_code
 from bot.order_store import (
     STORE_LOCK,
     _customer_profile_phone_digits,
@@ -630,8 +631,8 @@ def send_customer_verification_code(
     send_reason: str = "unspecified",
 ) -> Dict[str, Any]:
     normalized_channel = str(channel or "").strip().lower()
-    if normalized_channel not in {"telegram", "email"}:
-        raise OtpVerificationError("invalid_channel", "channel must be telegram or email")
+    if normalized_channel not in {"telegram", "email", "sms"}:
+        raise OtpVerificationError("invalid_channel", "unsupported OTP channel")
 
     with _otp_transaction(store_path):
         _require_sql_otp_customer(customer_id, store_path)
@@ -704,6 +705,7 @@ def send_customer_verification_code(
         reusable = (
             live_record
             and record.get("channel") == normalized_channel
+            and (normalized_channel != "sms" or record.get("target") == _normalize_ukraine_phone_digits(profile_phone or ""))
             and (normalized_channel != "telegram" or record.get("telegramBotKind") == telegram_bot_kind)
         )
         send_history = record.get("sendHistory") if isinstance(record.get("sendHistory"), list) else []
@@ -815,6 +817,11 @@ def send_customer_verification_code(
                 "code": code,
                 "preferred_kind": telegram_bot_kind,
             }
+        elif normalized_channel == "sms":
+            if not _is_valid_ukraine_mobile_phone(profile_phone or ""):
+                raise OtpVerificationError("invalid_phone", "valid mobile number required")
+            _enforce_delivery_cooldown(store, now=now, phone=profile_phone)
+            target = _normalize_ukraine_phone_digits(profile_phone)
         else:
             target_email = str(email or profile.get("email") or "").strip()
             if not target_email or "@" not in target_email:
@@ -826,8 +833,7 @@ def send_customer_verification_code(
         print(
             "[POMICH OTP] queued "
             f"reason={send_reason} endpoint={send_reason} customer_id={customer_id} "
-            f"channel={normalized_channel} phone={profile_phone or '-'} "
-            f"target={target} chat_id={telegram_chat_id or '-'}",
+            f"channel={normalized_channel}",
             flush=True,
         )
 
@@ -850,7 +856,19 @@ def send_customer_verification_code(
         store[customer_id] = record
         _save_otp_store(store, otp_path)
 
-    if pending_telegram:
+    if normalized_channel == "sms":
+        try:
+            send_sms_code(target, code)
+        except SmsUnavailable as exc:
+            # Invalidate only this challenge, retaining the cooldown and send history.
+            with _otp_transaction(otp_path):
+                latest = _load_otp_store(otp_path)
+                failed = latest.get(customer_id, {})
+                if failed.get("codeHash") == code_hash:
+                    failed.pop("codeHash", None)
+                    _save_otp_store(latest, otp_path)
+            raise OtpVerificationError("sms_unavailable", "SMS delivery unavailable") from exc
+    elif pending_telegram:
         chat_id = str(pending_telegram["chat_id"])
         queued_code = str(pending_telegram["code"])
         preferred_kind = pending_telegram.get("preferred_kind")
@@ -931,7 +949,7 @@ def confirm_customer_verification_code(
         channel = str(record.get("channel") or "telegram")
         hashed_customer_id = str(record.get("customerId") or store_key or customer_id).strip() or customer_id
         profile = get_customer_profile(customer_id, customer_store_path) or {}
-        if channel == "telegram":
+        if channel in {"telegram", "sms"}:
             if _customer_profile_phone_digits(profile) != _normalize_ukraine_phone_digits(str(record.get("phone") or "")):
                 raise OtpVerificationError("code_invalid", "verification destination changed")
         elif channel == "email":

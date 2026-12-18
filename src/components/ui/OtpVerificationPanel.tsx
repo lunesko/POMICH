@@ -22,6 +22,7 @@ interface OtpVerificationPanelProps {
   isTelegram?: boolean
   phone?: string
   email?: string
+  allowSms?: boolean
   compact?: boolean
   /** Telegram bot that should receive the OTP (shown in help copy). */
   telegramBotUsername?: string
@@ -45,6 +46,7 @@ export function OtpVerificationPanel({
   isTelegram = false,
   phone,
   compact = false,
+  allowSms = false,
   telegramBotUsername = "pomich_ua_bot",
   telegramBotKind,
   verifiedActionLabel = "Продовжити",
@@ -66,7 +68,7 @@ export function OtpVerificationPanel({
   const [codeError, setCodeError] = useState<string>()
   const [codeHint, setCodeHint] = useState<string>()
   const [devHint, setDevHint] = useState<string>()
-  const [sentChannel, setSentChannel] = useState<"telegram" | "email">()
+  const [sentChannel, setSentChannel] = useState<"telegram" | "sms">()
 
   useEffect(() => {
     setLocalPhone(propPhone)
@@ -104,7 +106,7 @@ export function OtpVerificationPanel({
   const sendLabel = useMemo(() => {
     if (sending) return "Надсилаємо…"
     if (resendCooldown > 0) return `Повторно через ${resendCooldown} с`
-    if (sentChannel === "telegram" || sentChannel === "email") return "Надіслати код повторно"
+    if (sentChannel) return "Надіслати код повторно"
     return null
   }, [sending, sentChannel, resendCooldown])
 
@@ -112,13 +114,15 @@ export function OtpVerificationPanel({
   const botHandle = `@${botUsername}`
   const helpText = useMemo(() => {
     if (showPhoneGate) return "Це підтвердження телефону, не нова реєстрація. Введіть номер і натисніть «Зберегти і надіслати код»."
+    if (sentChannel === "sms") return "Введіть 6 цифр з SMS."
+    if (allowSms && !sentChannel) return "Отримайте код у SMS або через Telegram."
     return sentChannel
       ? `Введіть 6 цифр із ${botHandle}.`
       : "Використайте номер телефону, прив’язаний до вашого Telegram."
-  }, [showPhoneGate, sentChannel, botHandle])
+  }, [showPhoneGate, sentChannel, botHandle, allowSms])
 
 
-  const handleSend = async (channel: "telegram", phoneOverride?: string) => {
+  const handleSend = async (channel: "telegram" | "sms", phoneOverride?: string) => {
     if (!customerToken) {
       setError("Потрібна сесія клієнта. Перезавантажте сторінку.")
       return
@@ -129,7 +133,7 @@ export function OtpVerificationPanel({
       setError("Введіть коректний український номер телефону.")
       return
     }
-    if (channel === "telegram" && !effectivePhoneValidation.valid) {
+    if (!effectivePhoneValidation.valid) {
       setError("Введіть коректний український номер телефону нижче.")
       return
     }
@@ -172,7 +176,7 @@ export function OtpVerificationPanel({
       setCodeError(undefined)
       setCodeHint(undefined)
       if (response.alreadySent) {
-        setError("Код уже надіслано в Telegram. Введіть 6 цифр нижче.")
+        setError("Код уже надіслано. Введіть 6 цифр нижче.")
       }
       if (response.devCode) {
         setDevHint(`Код для тесту (dev): ${response.devCode}`)
@@ -218,7 +222,7 @@ export function OtpVerificationPanel({
     setLocalPhone(validation.e164)
     try {
       // /verify/send patches phone on the customer profile when provided.
-      await handleSend("telegram", validation.e164)
+      await handleSend(allowSms ? "sms" : "telegram", validation.e164)
     } finally {
       setSavingPhone(false)
     }
@@ -231,7 +235,7 @@ export function OtpVerificationPanel({
     }
     if (code.trim().length !== 6) {
       setCodeError("Введіть 6-значний код")
-      setCodeHint(`Код з Telegram-бота ${botHandle} — рівно 6 цифр`)
+      setCodeHint("Код підтвердження — рівно 6 цифр")
       return
     }
 
@@ -275,7 +279,7 @@ export function OtpVerificationPanel({
     <div className={`pomich-otp-panel${compact ? " is-compact" : ""}`}>
       <div className="pomich-cabinet-section-title">Підтвердження телефону</div>
       <p className="pomich-cabinet-help-text">{helpText}</p>
-      {!sentChannel ? (
+      {!sentChannel && !allowSms ? (
         <p className="pomich-cabinet-help-text">
           Спочатку відкрийте{" "}
           <a href={`https://t.me/${botUsername}?start=phone`} target="_blank" rel="noreferrer">{botHandle}</a>
@@ -307,6 +311,12 @@ export function OtpVerificationPanel({
       ) : null}
 
       <div className="pomich-otp-actions">
+        {allowSms && showManualSend ? (
+          <button type="button" className="pomich-cabinet-chip-btn pomich-otp-send-btn"
+            disabled={sending || resendCooldown > 0} onClick={() => handleSend("sms")}>
+            Надіслати код у SMS
+          </button>
+        ) : null}
         {showManualSend ? (
           <button
             type="button"
@@ -355,7 +365,7 @@ export function OtpVerificationPanel({
               type="button"
               className="pomich-cabinet-chip-btn"
               disabled={sending || resendCooldown > 0}
-              onClick={() => handleSend("telegram")}
+              onClick={() => handleSend(sentChannel ?? "telegram")}
             >
               {sendLabel}
             </button>

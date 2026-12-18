@@ -494,6 +494,7 @@ def _seo_page_html(slug: str, page: dict[str, str]) -> str:
 
 
 def _seo_landing_html(slug: str, page: dict[str, str]) -> str:
+    service_query = "&amp;service=tow" if slug == "evakuator" else ""
     title = page["title"]
     h1 = page["h1"]
     lead = page["lead"]
@@ -546,7 +547,7 @@ def _seo_landing_html(slug: str, page: dict[str, str]) -> str:
     <h1>{h1}</h1>
     <p>{lead}</p>
     {extra}
-    <p><a class="cta" href="/?utm_source=seo&amp;utm_campaign={slug}">Відкрити застосунок</a></p>
+    <p><a class="cta" href="/?utm_source=seo&amp;utm_campaign={slug}{service_query}">Відкрити застосунок</a></p>
     <p class="meta">Telegram: <a href="https://t.me/pomich_ua_bot">@pomich_ua_bot</a></p>
     <h2>Послуги</h2>
     <ul>

@@ -84,3 +84,82 @@ test('customer browser creates an order and observes real provider lifecycle', a
   expect((await cancelled).status()).toBe(200)
   expect((await api(`/orders/${another.data.id}`, seed.customer.accessToken)).data.status).toBe('cancelled')
 })
+
+test('web tow from the public service page survives closing the customer tab', async ({ context, page, request }, testInfo) => {
+  const seed = JSON.parse(readFileSync('test-results/e2e-session.json', 'utf8'))[testInfo.project.name]
+  const providerId = seed.provider.subjectId
+  const partner = { Authorization: `Bearer ${seed.provider.accessToken}` }
+  const support = { Authorization: `Bearer ${seed.support.accessToken}` }
+  const phone = testInfo.project.name === 'mobile' ? '671112237' : '671112238'
+  await page.goto('/evakuator')
+  await page.getByRole('link', { name: 'Відкрити застосунок' }).click()
+  await page.getByRole('button', { name: 'Погоджуюсь', exact: true }).click()
+  await page.getByRole('button', { name: 'Підтвердити місце', exact: true }).click()
+  const map = page.locator('.leaflet-container:visible').last()
+  await expect(map).toBeVisible()
+  // Select an exposed part of the map (the bottom sheet covers a different area on mobile).
+  const point = await map.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    for (let y = 60; y < Math.min(box.height, innerHeight); y += 24) {
+      for (let x = 60; x < Math.min(box.width, innerWidth); x += 24) {
+        const hit = document.elementFromPoint(box.left + x, box.top + y)
+        if (hit && el.contains(hit) && !hit.closest('button,a,.leaflet-marker-icon,.leaflet-control')) return { x, y }
+      }
+    }
+    throw new Error('No exposed map area')
+  })
+  await map.click({ position: point })
+  await page.getByRole('button', { name: 'Підтверджую цю точку доставки' }).click()
+  await page.getByRole('button', { name: 'Далі', exact: true }).click()
+  await page.getByPlaceholder("Ваше ім'я").fill('Synthetic Tow Driver')
+  await page.locator('.pomich-phone-field').fill(phone)
+  await page.getByRole('button', { name: 'Зберегти профіль' }).click()
+  const sent = page.waitForResponse(res => res.url().endsWith('/verify/send'))
+  await page.getByRole('button', { name: 'Надіслати код у SMS' }).click()
+  expect((await sent).status()).toBe(200)
+  await page.getByPlaceholder('6 цифр').fill(readFileSync(`test-results/sms-380${phone}.txt`, 'utf8'))
+  await page.getByRole('button', { name: 'Підтвердити', exact: true }).click()
+  await page.getByRole('radio', { name: /Поломка/ }).click()
+  await page.getByRole('radio', { name: /Так, колеса крутяться/ }).click()
+  await page.getByRole('button', { name: 'Далі', exact: true }).click()
+  const created = page.waitForResponse(res => res.url().endsWith('/api/orders') && res.request().method() === 'POST')
+  await page.getByRole('button', { name: /Надіслати заявку|Викликати допомогу|Підтвердити виклик/ }).last().click()
+  const response = await created
+  expect(response.status()).toBe(201)
+  const order = await response.json()
+  expect(order.destinationCoordinates).not.toEqual(order.customerCoordinates)
+  await page.close()
+
+  const presence = await request.patch(`/api/providers/${providerId}/presence`, { headers: partner,
+    data: { status: 'online', location: order.customerCoordinates, etaMinutes: 15 } })
+  expect(presence.ok()).toBe(true)
+  let offerId = ''
+  await expect.poll(async () => {
+    const res = await request.get(`/api/providers/${providerId}/offers`, { headers: partner })
+    offerId = (await res.json()).find((item: { orderId: string }) => item.orderId === order.id)?.id
+    return Boolean(offerId)
+  }, { timeout: 20_000 }).toBe(true)
+  const accepted = await request.post(`/api/providers/${providerId}/offers/${offerId}/accept`, {
+    headers: partner, data: { proposedPrice: 740 },
+  })
+  expect(accepted.status()).toBe(200)
+  const reopened = await context.newPage()
+  const restored = reopened.waitForResponse(res => new URL(res.url()).pathname === `/api/orders/${order.id}` && res.ok())
+  await reopened.goto('/')
+  const customerView = await (await restored).json()
+  await expect(reopened.getByRole('button', { name: /Підтвердити ціну/ })).toBeVisible()
+  const partnerOrders = await request.get(`/api/providers/${providerId}/orders`, { headers: partner })
+  const supportOrders = await request.get('/api/orders', { headers: support })
+  for (const response of [partnerOrders, supportOrders]) {
+    expect(response.ok()).toBe(true)
+    const rows = (await response.json()).filter((row: { customerId: string }) => row.customerId === order.customerId)
+    expect(rows).toHaveLength(1)
+    for (const view of [rows[0], customerView]) {
+      expect(view).toMatchObject({ id: order.id, status: 'accepted', assignedProviderId: providerId,
+        customerCoordinates: order.customerCoordinates, destinationCoordinates: order.destinationCoordinates })
+    }
+  }
+  expect((await request.patch(`/api/providers/${providerId}/orders/${order.id}/status`, {
+    headers: partner, data: { status: 'cancelled' },
+  })).ok()).toBe(true)
+})

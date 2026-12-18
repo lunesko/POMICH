@@ -29,8 +29,11 @@ for (const [label, service] of serviceCards) {
       await card.focus()
       await page.keyboard.press("Enter")
     }
-    await expect(page.getByText("Контакт для заявки", { exact: true })).toBeVisible()
-    await expect(page.getByRole("button", { name: "Підтвердити місце", exact: true })).toHaveCount(0)
+    if (service === "tow") {
+      await expect(page.getByRole("button", { name: "Підтвердити місце", exact: true })).toBeVisible()
+    } else {
+      await expect(page.getByText("Контакт для заявки", { exact: true })).toBeVisible()
+    }
     await expect.poll(() => page.evaluate(() => {
       const key = Object.keys(sessionStorage).find((item) => item.startsWith("pomichDraft:"))
       return key ? JSON.parse(sessionStorage.getItem(key)!).selectedService : null
