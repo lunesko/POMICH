@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
-from bot.telegram_config import load_local_env, single_telegram_bot_enabled, SINGLE_BOT_USERNAME
+from bot.telegram_config import load_local_env, single_telegram_bot_enabled, single_telegram_bot_username
 
 load_local_env()
 
@@ -491,9 +491,11 @@ def _shared_telegram_public_copy(content: str) -> str:
     if not single_telegram_bot_enabled():
         return content
     # Keep the homepage HTML and its hydrated app on the same server-side flag.
-    content = content.replace('name="pomich-telegram-single-bot" content="0"', 'name="pomich-telegram-single-bot" content="1"')
+    username = single_telegram_bot_username()
+    content = content.replace('name="pomich-telegram-single-bot" content="0"',
+                              f'name="pomich-telegram-single-bot" content="1" data-username="{username}"')
     content = content.replace('"https://t.me/pomich_ua_bot",', "")
-    return content.replace("pomich_ua_bot", SINGLE_BOT_USERNAME)
+    return content.replace("pomich_ua_bot", username).replace("pomich_help_bot", username)
 
 
 def _seo_page_html(slug: str, page: dict[str, str]) -> str:

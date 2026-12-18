@@ -34,7 +34,6 @@ from bot.telegram_config import (  # noqa: E402
     get_telegram_web_app_url,
     load_local_env,
     single_telegram_bot_enabled,
-    SINGLE_BOT_USERNAME,
     telegram_webhook_url,
 )
 from bot.telegram_bot import (  # noqa: E402
@@ -95,8 +94,8 @@ def configure_bot(kind: str, origin: str | None) -> int:
 
     client = TelegramBotClient(kind=kind)  # type: ignore[arg-type]
     me = client.get_me()
-    if shared and str(me.get("username") or "").lower() != SINGLE_BOT_USERNAME:
-        print(f"FAIL: retained token does not belong to @{SINGLE_BOT_USERNAME}")
+    if shared and str(me.get("username") or "").lower() != config.username.lower():
+        print(f"FAIL: retained token does not belong to @{config.username}")
         return 1
     username = me.get("username") or config.username
     menu_text = CUSTOMER_MENU_TEXT if kind == "customer" else PROVIDER_MENU_TEXT

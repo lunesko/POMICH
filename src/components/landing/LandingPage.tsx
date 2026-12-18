@@ -708,7 +708,7 @@ export default function LandingPage({
             {landingFaq.map(([q, a]) => (
               <details key={q} className="landing-faq__item">
                 <summary>{q}<Icon name="plus" size={18} className="landing-faq__expand" /><Icon name="minus" size={18} className="landing-faq__collapse" /></summary>
-                <p>{usesSharedTelegramBot() && a.includes("@pomich_ua_bot") ? "Можна почати з браузера на pomich.help. У @pomich_help_bot є окремі входи для клієнтів і партнерів." : a}</p>
+                <p>{usesSharedTelegramBot() && a.includes("@pomich_ua_bot") ? `Можна почати з браузера на pomich.help. У @${customerTelegramUsername()} є окремі входи для клієнтів і партнерів.` : a}</p>
               </details>
             ))}
           </div>

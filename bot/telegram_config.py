@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
@@ -121,9 +122,19 @@ def get_telegram_otp_bot_token(kind: TelegramBotKind) -> str | None:
     return _legacy_bot_token()
 
 
+def single_telegram_bot_username() -> str:
+    base_url = get_base_web_app_url() or os.getenv("TELEGRAM_PROVIDER_WEB_APP_URL", "")
+    host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+    if host in {"pomich.help", "www.pomich.help"}:
+        return SINGLE_BOT_USERNAME
+    # Isolated staging can use its own username; never inject arbitrary HTML.
+    value = os.getenv("TELEGRAM_PROVIDER_BOT_USERNAME", "").strip().lstrip("@")
+    return value if re.fullmatch(r"[a-zA-Z0-9_]{5,32}", value) else SINGLE_BOT_USERNAME
+
+
 def _username_for_kind(kind: TelegramBotKind) -> str:
     if single_telegram_bot_enabled():
-        return SINGLE_BOT_USERNAME
+        return single_telegram_bot_username()
     if kind == "customer":
         configured = (os.getenv("TELEGRAM_CUSTOMER_BOT_USERNAME") or "").strip().lstrip("@")
     else:

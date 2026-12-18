@@ -1,4 +1,4 @@
-import { customerTelegramUsername } from "../../lib/telegramBotLinks"
+import { telegramBotUsernameForRole } from "../../lib/telegramBotLinks"
 import Icon from "../ui/Icon"
 import { useEffect, useState } from "react"
 
@@ -59,7 +59,7 @@ function isOtpSendLimitError(error: unknown): boolean {
 }
 
 export default function ClientLoginScreen({ role = "customer", saving, error: externalError, onSubmit, onRegister, onBack }: ClientLoginScreenProps) {
-  const botUsername = role === "provider" ? "pomich_help_bot" : customerTelegramUsername()
+  const botUsername = telegramBotUsernameForRole(role)
   const [rememberMe, setRememberMe] = useState(false)
   const [phone, setPhone] = useState("")
   const [code, setCode] = useState("")

@@ -3,11 +3,11 @@
 The PR leaves existing behavior on by default. On staging, set
 `POMICH_TELEGRAM_SINGLE_BOT=1` for the API and dispatch worker, with a retained
 provider bot token and its webhook secret. Use a dedicated test bot/token on
-staging so Telegram's single webhook per bot is never moved off production;
-when using the repo's ops setup script, its username check intentionally
-prevents configuration of any account other than @pomich_help_bot in shared mode.
-For a staging test bot, configure its private staging webhook separately and
-do not publish the resulting test URLs. Use `/api/telegram/provider/webhook`.
+staging so Telegram's single webhook per bot is never moved off production.
+Set `WEB_APP_URL`, both role URLs, and `TELEGRAM_PROVIDER_BOT_USERNAME` to the
+staging values. The setup script checks that the token belongs to that username
+before setting its webhook. The production origin enforces @pomich_help_bot.
+Do not publish the staging URLs. Use `/api/telegram/provider/webhook`.
 The customer and legacy webhook routes reject updates in shared mode. Do not
 copy the same token into two variables.
 

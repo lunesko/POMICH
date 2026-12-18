@@ -155,3 +155,16 @@ def test_registered_partner_commands_share_transport_but_check_membership(shared
         update_presence.assert_not_called()
         assert handle_update(update, client, bot_kind="provider")["type"] == "online"
         update_presence.assert_called_once_with("provider-42", {"status": "online"})
+
+
+def test_staging_handle_is_isolated_and_cannot_override_canonical_production(shared, monkeypatch):
+    from bot.fastapi_app import _shared_telegram_public_copy
+
+    monkeypatch.setenv("TELEGRAM_PROVIDER_BOT_USERNAME", "isolated_pomich_bot")
+    assert get_telegram_bot_configs()[0].username == "pomich_help_bot"
+    monkeypatch.setenv("WEB_APP_URL", "https://pomich-staging.example")
+    assert get_telegram_bot_configs()[0].username == "isolated_pomich_bot"
+    raw = '<meta name="pomich-telegram-single-bot" content="0" /> @pomich_help_bot @pomich_ua_bot'
+    rendered = _shared_telegram_public_copy(raw)
+    assert 'data-username="isolated_pomich_bot"' in rendered
+    assert "@pomich_help_bot" not in rendered and "@pomich_ua_bot" not in rendered
