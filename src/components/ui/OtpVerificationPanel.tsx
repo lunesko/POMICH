@@ -1,3 +1,4 @@
+import { customerTelegramUsername, usesSharedTelegramBot } from "../../lib/telegramBotLinks"
 import { useEffect, useMemo, useState } from "react"
 
 import {
@@ -45,7 +46,7 @@ export function OtpVerificationPanel({
   isTelegram = false,
   phone,
   compact = false,
-  telegramBotUsername = "pomich_ua_bot",
+  telegramBotUsername = customerTelegramUsername(),
   telegramBotKind,
   verifiedActionLabel = "Продовжити",
   onVerified,
@@ -108,7 +109,7 @@ export function OtpVerificationPanel({
     return null
   }, [sending, sentChannel, resendCooldown])
 
-  const botUsername = telegramBotUsername.replace(/^@+/, "")
+  const botUsername = (usesSharedTelegramBot() ? customerTelegramUsername() : telegramBotUsername).replace(/^@+/, "")
   const botHandle = `@${botUsername}`
   const helpText = useMemo(() => {
     if (showPhoneGate) return "Це підтвердження телефону, не нова реєстрація. Введіть номер і натисніть «Зберегти і надіслати код»."

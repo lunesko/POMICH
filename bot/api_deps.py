@@ -26,6 +26,8 @@ from bot.telegram_config import (
     get_base_web_app_url,
     get_configured_token,
     get_telegram_bot_configs,
+    get_telegram_bot_token,
+    single_telegram_bot_enabled,
     normalize_telegram_bot_kind,
 )
 
@@ -193,6 +195,11 @@ def runtime_config_errors() -> list[str]:
             errors.append("SQL/PostGIS runtime store must be enabled in production when DATABASE_URL is set")
 
     web_app_url = (os.getenv("WEB_APP_URL") or get_base_web_app_url() or "").strip()
+    if single_telegram_bot_enabled():
+        if not get_telegram_bot_token("provider"):
+            errors.append("TELEGRAM_PROVIDER_BOT_TOKEN is required in single Telegram bot mode")
+        if not (os.getenv("TELEGRAM_PROVIDER_WEBHOOK_SECRET") or os.getenv("TELEGRAM_WEBHOOK_SECRET") or "").strip():
+            errors.append("A Telegram webhook secret is required in single Telegram bot mode")
     telegram_configured = any_telegram_bot_configured()
     if telegram_configured and not web_app_url:
         # Dedicated per-bot Web App URLs may substitute for WEB_APP_URL.
@@ -233,7 +240,7 @@ def verify_init_data_or_raise(
     except ValueError as exc:
         # Legacy single-token path still works via get_telegram_bot_configs fallback.
         token = get_configured_token()
-        if token and normalize_telegram_bot_kind(hinted_bot_kind) is None:
+        if not single_telegram_bot_enabled() and token and normalize_telegram_bot_kind(hinted_bot_kind) is None:
             try:
                 verified = verify_telegram_init_data(init_data, token)
                 return {"botKind": "customer", "user": verified.get("user"), "raw": verified.get("raw")}

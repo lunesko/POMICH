@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import os
+import re
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 TelegramBotKind = Literal["customer", "provider"]
+SINGLE_BOT_USERNAME = "pomich_help_bot"
+
+
+def single_telegram_bot_enabled() -> bool:
+    return os.getenv("POMICH_TELEGRAM_SINGLE_BOT", "").strip().lower() in {"1", "true", "yes", "on"}
+
 
 _BOT_KINDS: tuple[TelegramBotKind, ...] = ("customer", "provider")
 
@@ -91,11 +98,16 @@ def _dedicated_token_for_kind(kind: TelegramBotKind) -> str | None:
 
 
 def _token_for_kind(kind: TelegramBotKind) -> str | None:
+    if single_telegram_bot_enabled():
+        # The retained (formerly partner) token is the only physical transport.
+        return _dedicated_token_for_kind("provider")
     return _dedicated_token_for_kind(kind) or _legacy_bot_token()
 
 
 def get_telegram_otp_bot_token(kind: TelegramBotKind) -> str | None:
     """Resolve OTP credentials without substituting another role's bot."""
+    if single_telegram_bot_enabled():
+        return _dedicated_token_for_kind("provider")
     dedicated = _dedicated_token_for_kind(kind)
     other = _dedicated_token_for_kind("provider" if kind == "customer" else "customer")
     if dedicated:
@@ -110,7 +122,19 @@ def get_telegram_otp_bot_token(kind: TelegramBotKind) -> str | None:
     return _legacy_bot_token()
 
 
+def single_telegram_bot_username() -> str:
+    base_url = get_base_web_app_url() or os.getenv("TELEGRAM_PROVIDER_WEB_APP_URL", "")
+    host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+    if host in {"pomich.help", "www.pomich.help"}:
+        return SINGLE_BOT_USERNAME
+    # Isolated staging can use its own username; never inject arbitrary HTML.
+    value = os.getenv("TELEGRAM_PROVIDER_BOT_USERNAME", "").strip().lstrip("@")
+    return value if re.fullmatch(r"[a-zA-Z0-9_]{5,32}", value) else SINGLE_BOT_USERNAME
+
+
 def _username_for_kind(kind: TelegramBotKind) -> str:
+    if single_telegram_bot_enabled():
+        return single_telegram_bot_username()
     if kind == "customer":
         configured = (os.getenv("TELEGRAM_CUSTOMER_BOT_USERNAME") or "").strip().lstrip("@")
     else:
@@ -145,6 +169,12 @@ def get_telegram_bot_token(kind: TelegramBotKind) -> str | None:
     return _token_for_kind(kind)
 
 
+def telegram_otp_transport_id(kind: TelegramBotKind) -> str | None:
+    token = get_telegram_otp_bot_token(kind)
+    bot_id = token.partition(":")[0] if token else ""
+    return bot_id if bot_id.isdecimal() else None
+
+
 def get_telegram_web_app_url(kind: TelegramBotKind) -> str | None:
     return _web_app_url_for_kind(kind)
 
@@ -165,7 +195,8 @@ def get_telegram_bot_config(kind: TelegramBotKind) -> TelegramBotConfig | None:
 def get_telegram_bot_configs() -> list[TelegramBotConfig]:
     configs: list[TelegramBotConfig] = []
     seen_tokens: set[str] = set()
-    for kind in _BOT_KINDS:
+    kinds = ("provider",) if single_telegram_bot_enabled() else _BOT_KINDS
+    for kind in kinds:
         config = get_telegram_bot_config(kind)
         if config is None:
             continue

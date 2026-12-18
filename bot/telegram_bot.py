@@ -17,6 +17,7 @@ from bot.order_store import (
     get_order,
     get_provider_offers,
     get_provider_profile,
+    is_customer_provider_registered,
     load_orders,
     normalize_order_status,
     resolve_linked_provider_id,
@@ -34,6 +35,7 @@ from bot.telegram_config import (
     get_telegram_web_app_url,
     load_local_env,
     normalize_telegram_bot_kind,
+    single_telegram_bot_enabled,
 )
 
 # Re-export for older imports.
@@ -244,7 +246,7 @@ class TelegramBotClient:
 
 
 def _client_for_kind(kind: TelegramBotKind, client: TelegramBotClient | None = None) -> TelegramBotClient:
-    if client is not None and (client.kind is None or client.kind == kind):
+    if client is not None and (single_telegram_bot_enabled() or client.kind is None or client.kind == kind):
         return client
     return TelegramBotClient(kind=kind)
 
@@ -322,7 +324,7 @@ def _build_provider_start_keyboard() -> dict[str, Any]:
 
 
 def _build_role_keyboard() -> dict[str, Any]:
-    """Legacy multi-role keyboard for single-bot fallback."""
+    """Offer separate app entry points in the shared chat."""
     base_url = get_web_app_url()
     customer_url = get_telegram_web_app_url("customer") or _screen_url("customer")
     provider_url = get_telegram_web_app_url("provider") or _screen_url("provider")
@@ -359,6 +361,8 @@ def _latest_active_customer_order(tg_user_id: str) -> dict[str, Any] | None:
 
 def _provider_id_for_telegram_user(tg_user_id: str) -> str:
     customer_id = f"tg-{tg_user_id}"
+    if single_telegram_bot_enabled() and not is_customer_provider_registered(customer_id):
+        return ""
     profile = get_customer_profile(customer_id)
     return resolve_linked_provider_id(customer_id, profile)
 
@@ -617,6 +621,8 @@ def _handle_callback(
         order_id = data.split(":", 2)[-1]
         bot.send_message(
             chat_id,
+            "Відкрийте додаток, щоб підтвердити скасування."
+            if single_telegram_bot_enabled() else
             f"Щоб скасувати #{order_id}, відкрийте додаток і підтвердіть скасування.",
             reply_markup=_build_webapp_keyboard(kind="customer", screen="status"),
         )
@@ -694,8 +700,14 @@ def handle_update(
 ) -> dict[str, Any]:
     kind = normalize_telegram_bot_kind(bot_kind) or (client.kind if client and client.kind else "customer")
 
+    single_bot = single_telegram_bot_enabled()
     callback = update.get("callback_query") or {}
     if callback:
+        if single_bot:
+            chat = (callback.get("message") or {}).get("chat") or {}
+            actor = callback.get("from") or {}
+            if chat.get("type") != "private" or not actor.get("id") or str(chat.get("id")) != str(actor["id"]):
+                return {"handled": True, "type": "non-private-ignored"}
         return _handle_callback(callback, client, bot_kind=kind)
 
     message = update.get("message") or {}
@@ -710,10 +722,16 @@ def handle_update(
     text = (message.get("text") or "").strip()
     tg_user_id = str(user.get("id") or "")
 
-    # Remember which bot channel this human used (for notifications).
+    if single_bot and (chat.get("type") != "private" or not tg_user_id or str(chat_id) != tg_user_id):
+        return {"handled": True, "type": "non-private-ignored"}
+
+    # The transport no longer assigns a role in shared-bot mode.
     if tg_user_id and user:
         try:
-            upsert_telegram_customer_profile(user, bot_kind=kind)
+            if single_bot:
+                upsert_telegram_customer_profile(user)
+            else:
+                upsert_telegram_customer_profile(user, bot_kind=kind)
         except Exception:
             pass
 
@@ -727,6 +745,22 @@ def handle_update(
     if text.split("@", 1)[0] == "/phone" or text.strip() == "/start phone":
         bot.send_message(chat_id, CONTACT_REQUEST_TEXT, reply_markup=_contact_request_keyboard())
         return {"handled": True, "type": "contact_request", "botKind": kind}
+
+    if single_bot:
+        parts = text.split(maxsplit=1)
+        command = parts[0].split("@", 1)[0].lower() if parts else ""
+        argument = parts[1].lower() if len(parts) == 2 else ""
+        if command == "/start" and argument in {"partner", "provider"}:
+            return _handle_provider_command(bot, chat_id, text, tg_user_id)
+        if command == "/start" and argument == "customer":
+            return _handle_customer_command(bot, chat_id, text, tg_user_id)
+        if command in {"/dashboard", "/online", "/offline", "/offers", "/orders", "/verify"}:
+            # These handlers resolve the Telegram actor's own linked account.
+            return _handle_provider_command(bot, chat_id, text, tg_user_id)
+        if command in {"/order", "/status", "/history", "/cancel", "/profile"}:
+            return _handle_customer_command(bot, chat_id, text, tg_user_id)
+        bot.send_message(chat_id, "Відкрийте POMICH і виберіть свою роль:", reply_markup=_build_role_keyboard())
+        return {"handled": True, "type": "role-menu"}
 
     if not text.startswith("/"):
         if kind == "provider":

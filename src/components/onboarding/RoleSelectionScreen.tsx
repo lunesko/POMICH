@@ -1,3 +1,4 @@
+import { customerTelegramUsername } from "../../lib/telegramBotLinks"
 import Icon from "../ui/Icon"
 import { usePomichTheme } from "../../context/PomichThemeProvider"
 import BrandLogo from "../ui/BrandLogo"
@@ -203,10 +204,10 @@ export default function RoleSelectionScreen({
             })}
           </div>
 
-          <a href="https://t.me/pomich_ua_bot" target="_blank" rel="noreferrer" className="mt-2.5 block no-underline">
+          <a href={`https://t.me/${customerTelegramUsername()}`} target="_blank" rel="noreferrer" className="mt-2.5 block no-underline">
             <div className="pomich-ghost-btn pomich-role-tg-link flex items-center justify-center gap-2">
               <Icon name="telegram" size={18} />
-              @pomich_ua_bot
+              @{customerTelegramUsername()}
             </div>
           </a>
 

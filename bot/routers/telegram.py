@@ -6,7 +6,7 @@ from bot.api_deps import is_production_runtime
 from bot.api_deps import require_telegram_webhook_secret, verify_init_data_or_raise
 from bot.order_store import get_telegram_session, upsert_telegram_customer_profile
 from bot.telegram_bot import handle_update
-from bot.telegram_config import TelegramBotKind, normalize_telegram_bot_kind
+from bot.telegram_config import TelegramBotKind, normalize_telegram_bot_kind, single_telegram_bot_enabled
 
 router = APIRouter(tags=["telegram"])
 
@@ -17,6 +17,8 @@ def _webhook_for_kind(
     *,
     x_telegram_bot_api_secret_token: str | None,
 ) -> dict:
+    if single_telegram_bot_enabled() and bot_kind != "provider":
+        raise HTTPException(status_code=404, detail="telegram_webhook_retired")
     require_telegram_webhook_secret(x_telegram_bot_api_secret_token, bot_kind=bot_kind)
     result = handle_update(payload, bot_kind=bot_kind)
     if not result.get("handled"):
@@ -41,7 +43,9 @@ def telegram_session(
         raise HTTPException(status_code=401, detail="telegram_user_mismatch")
 
     session = get_telegram_session(chat_id) or {"chatId": chat_id}
-    bot_kind = normalize_telegram_bot_kind((verified or {}).get("botKind")) or normalize_telegram_bot_kind(x_pomich_telegram_bot)
+    bot_kind = None if single_telegram_bot_enabled() else (
+        normalize_telegram_bot_kind((verified or {}).get("botKind")) or normalize_telegram_bot_kind(x_pomich_telegram_bot)
+    )
     if user.get("id"):
         profile = upsert_telegram_customer_profile(user, bot_kind=bot_kind)
         return {

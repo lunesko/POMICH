@@ -10,11 +10,11 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
-from bot.telegram_config import load_local_env
+from bot.telegram_config import load_local_env, single_telegram_bot_enabled, single_telegram_bot_username
 
 load_local_env()
 
@@ -487,6 +487,17 @@ _SEO_PUBLIC_PAGES: dict[str, dict[str, str]] = {
 _LEGAL_SEO_SLUGS = frozenset({"privacy", "terms"})
 
 
+def _shared_telegram_public_copy(content: str) -> str:
+    if not single_telegram_bot_enabled():
+        return content
+    # Keep the homepage HTML and its hydrated app on the same server-side flag.
+    username = single_telegram_bot_username()
+    content = content.replace('name="pomich-telegram-single-bot" content="0"',
+                              f'name="pomich-telegram-single-bot" content="1" data-username="{username}"')
+    content = content.replace('"https://t.me/pomich_ua_bot",', "")
+    return content.replace("pomich_ua_bot", username).replace("pomich_help_bot", username)
+
+
 def _seo_page_html(slug: str, page: dict[str, str]) -> str:
     if slug in _LEGAL_SEO_SLUGS:
         return _seo_legal_html(slug, page)
@@ -857,12 +868,18 @@ def serve_frontend(full_path: str = ""):
     seo_page = _SEO_PUBLIC_PAGES.get(normalized.rstrip("/"))
     if seo_page is not None:
         return HTMLResponse(
-            _seo_page_html(normalized.rstrip("/"), seo_page),
+            _shared_telegram_public_copy(_seo_page_html(normalized.rstrip("/"), seo_page)),
             headers={"Cache-Control": "public, max-age=300"},
         )
 
     root_file = _resolve_dist_root_file(normalized)
     if root_file is not None:
+        if normalized == "index.html" and single_telegram_bot_enabled():
+            return HTMLResponse(_shared_telegram_public_copy(root_file.read_text(encoding="utf-8")),
+                                headers=_INDEX_NO_CACHE_HEADERS)
+        if normalized == "llms.txt" and single_telegram_bot_enabled():
+            return PlainTextResponse(_shared_telegram_public_copy(root_file.read_text(encoding="utf-8")),
+                                     headers={"Cache-Control": "public, max-age=300"})
         if root_file.name in {"pomich-sw.js", "telegram-bootstrap.js", "boot-recovery.js"}:
             headers = {
                 "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
@@ -881,12 +898,12 @@ def serve_frontend(full_path: str = ""):
             # HTMLResponse (not FileResponse) — avoid ETag/304 so Telegram WebView
             # cannot keep a stale shell that points at deleted Vite chunks.
             return HTMLResponse(
-                index_path.read_text(encoding="utf-8"),
+                _shared_telegram_public_copy(index_path.read_text(encoding="utf-8")),
                 headers=_INDEX_NO_CACHE_HEADERS,
             )
         return {"detail": "Frontend build is missing. Run npm run build first."}
 
-    return HTMLResponse(_not_found_html(), status_code=404, headers={"Cache-Control": "no-store"})
+    return HTMLResponse(_shared_telegram_public_copy(_not_found_html()), status_code=404, headers={"Cache-Control": "no-store"})
 
 
 __all__ = [

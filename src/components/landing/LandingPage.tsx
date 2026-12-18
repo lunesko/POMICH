@@ -1,3 +1,4 @@
+import { customerTelegramUsername, usesSharedTelegramBot } from "../../lib/telegramBotLinks"
 import Icon from "../ui/Icon"
 import DirectoryList from "./DirectoryList"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -707,7 +708,7 @@ export default function LandingPage({
             {landingFaq.map(([q, a]) => (
               <details key={q} className="landing-faq__item">
                 <summary>{q}<Icon name="plus" size={18} className="landing-faq__expand" /><Icon name="minus" size={18} className="landing-faq__collapse" /></summary>
-                <p>{a}</p>
+                <p>{usesSharedTelegramBot() && a.includes("@pomich_ua_bot") ? `Можна почати з браузера на pomich.help. У @${customerTelegramUsername()} є окремі входи для клієнтів і партнерів.` : a}</p>
               </details>
             ))}
           </div>
@@ -717,7 +718,7 @@ export default function LandingPage({
           <LandingSectionTitle theme={theme} eyebrow="Контакти" title="Зв'язок з POMICH" subtitle="Telegram або реєстрація в застосунку." compact={layoutCompact} />
           <div className="pomich-landing-inner" style={{ display: "grid", gap: 8, maxWidth: 420, margin: "0 auto" }}>
             <a
-              href="https://t.me/pomich_ua_bot"
+              href={`https://t.me/${customerTelegramUsername()}`}
               target="_blank"
               rel="noreferrer"
               style={{
@@ -733,7 +734,7 @@ export default function LandingPage({
                 background: "color-mix(in srgb, var(--pomich-card-bg) 88%, transparent)",
               }}
             >
-              Telegram · @pomich_ua_bot
+              Telegram · @{customerTelegramUsername()}
             </a>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <LandingButton theme={theme} compact={layoutCompact} onClick={() => onSelect("customer")}>Потрібна допомога</LandingButton>
@@ -759,7 +760,7 @@ export default function LandingPage({
               <a href="#faq" style={{ color: "inherit", textDecoration: "none", opacity: 0.88 }}>FAQ</a>
             </div>
           </div>
-          <div style={{ opacity: 0.72, fontWeight: 650 }}>© 2026 POMICH · <a href="https://t.me/pomich_ua_bot" style={{ color: "inherit" }}>@pomich_ua_bot</a></div>
+          <div style={{ opacity: 0.72, fontWeight: 650 }}>© 2026 POMICH · <a href={`https://t.me/${customerTelegramUsername()}`} style={{ color: "inherit" }}>@{customerTelegramUsername()}</a></div>
         </div>
       </footer>
     </div>
