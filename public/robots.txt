@@ -2,16 +2,7 @@
 # Technical SEO / crawler policy (2026)
 
 User-agent: *
-Allow: /
-Allow: /assets/
-Allow: /maps/
-Allow: /geo/
-Allow: /manifest.webmanifest
-Allow: /sitemap.xml
-Allow: /robots.txt
-Allow: /googled52348759b575563.html
-
-# App / API shells — not for organic landing index
+# Public pages and assets are crawlable by default.
 Disallow: /api/
 Disallow: /admin
 Disallow: /?role=admin
@@ -19,18 +10,5 @@ Disallow: /?role=provider
 Disallow: /?adminToken=
 Disallow: /?providerToken=
 Disallow: /?access_token=
-
-# AI retrieval bots (allow citations); block heavy trainers if needed later
-User-agent: GPTBot
-Allow: /
-
-User-agent: Google-Extended
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
 
 Sitemap: https://pomich.help/sitemap.xml
