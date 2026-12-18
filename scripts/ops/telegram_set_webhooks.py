@@ -33,6 +33,8 @@ from bot.telegram_config import (  # noqa: E402
     get_telegram_bot_config,
     get_telegram_web_app_url,
     load_local_env,
+    single_telegram_bot_enabled,
+    SINGLE_BOT_USERNAME,
     telegram_webhook_url,
 )
 from bot.telegram_bot import (  # noqa: E402
@@ -72,11 +74,18 @@ PROVIDER_COMMANDS = [
 def configure_bot(kind: str, origin: str | None) -> int:
     config = get_telegram_bot_config(kind)  # type: ignore[arg-type]
     if config is None:
+        if single_telegram_bot_enabled():
+            print("FAIL: retained Telegram bot token is required")
+            return 1
         print(f"SKIP {kind}: token not configured")
         return 0
 
     webhook = telegram_webhook_url(kind, origin=origin)  # type: ignore[arg-type]
     web_app = get_telegram_web_app_url(kind)  # type: ignore[arg-type]
+    shared = single_telegram_bot_enabled()
+    if shared:
+        # Open the app without an explicit provider role from the common menu.
+        web_app = origin or get_base_web_app_url()
     if origin and not web_app:
         role = kind
         web_app = f"{origin.rstrip('/')}/?role={role}&tgBot={role}"
@@ -86,9 +95,21 @@ def configure_bot(kind: str, origin: str | None) -> int:
 
     client = TelegramBotClient(kind=kind)  # type: ignore[arg-type]
     me = client.get_me()
+    if shared and str(me.get("username") or "").lower() != SINGLE_BOT_USERNAME:
+        print(f"FAIL: retained token does not belong to @{SINGLE_BOT_USERNAME}")
+        return 1
     username = me.get("username") or config.username
     menu_text = CUSTOMER_MENU_TEXT if kind == "customer" else PROVIDER_MENU_TEXT
     commands = CUSTOMER_COMMANDS if kind == "customer" else PROVIDER_COMMANDS
+    if shared:
+        menu_text = "Відкрити POMICH"
+        commands = [
+            {"command": "start", "description": "Вибрати роль"},
+            {"command": "app", "description": "Відкрити POMICH"},
+            {"command": "phone", "description": "Підтвердити свій номер"},
+            *[item for item in CUSTOMER_COMMANDS if item["command"] in {"order", "status", "history", "cancel"}],
+            *[item for item in PROVIDER_COMMANDS if item["command"] in {"dashboard", "online", "offline", "offers", "orders"}],
+        ]
 
     print(f"Configuring {kind} bot @{username}")
     print(f"  webhook: {webhook}")
@@ -100,6 +121,9 @@ def configure_bot(kind: str, origin: str | None) -> int:
         (os.getenv(f"TELEGRAM_{kind.upper()}_WEBHOOK_SECRET") or "").strip()
         or (os.getenv("TELEGRAM_WEBHOOK_SECRET") or "").strip()
     )
+    if shared and not secret:
+        print("FAIL: shared webhook secret is required")
+        return 1
     webhook_payload: dict = {"url": webhook, "allowed_updates": ["message", "callback_query"]}
     if secret:
         webhook_payload["secret_token"] = secret
@@ -131,7 +155,7 @@ def main() -> int:
         return 2
 
     code = 0
-    for kind in ("customer", "provider"):
+    for kind in (("provider",) if single_telegram_bot_enabled() else ("customer", "provider")):
         code = max(code, configure_bot(kind, origin))
     return code
 

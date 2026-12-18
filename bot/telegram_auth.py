@@ -12,6 +12,7 @@ from bot.telegram_config import (
     get_telegram_bot_configs,
     get_telegram_bot_token,
     normalize_telegram_bot_kind,
+    single_telegram_bot_enabled,
 )
 
 
@@ -53,6 +54,13 @@ def verify_telegram_init_data_any_bot(
     """
     if not init_data:
         raise ValueError("Telegram initData hash is missing")
+
+    if single_telegram_bot_enabled():
+        token = get_telegram_bot_token("provider")
+        if not token:
+            raise ValueError("Telegram bot token is not configured")
+        verified = verify_telegram_init_data(init_data, token, max_age_seconds=max_age_seconds)
+        return {**verified, "botKind": None}
 
     hint = normalize_telegram_bot_kind(hinted_bot_kind if isinstance(hinted_bot_kind, str) else hinted_bot_kind)
     configs = get_telegram_bot_configs()

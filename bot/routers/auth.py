@@ -31,7 +31,7 @@ from bot.order_store import (
     upsert_telegram_customer_profile,
 )
 from bot.otp_verification import OtpVerificationError, confirm_customer_verification_code, send_customer_verification_code
-from bot.telegram_config import normalize_telegram_bot_kind
+from bot.telegram_config import normalize_telegram_bot_kind, single_telegram_bot_enabled
 from bot.browser_sessions import revoke_browser_sessions, clear_browser_sessions, require_same_origin, restore_browser_session, set_browser_session, issue_browser_login
 
 router = APIRouter(tags=["auth"])
@@ -170,23 +170,29 @@ def create_telegram_customer_session(
     if not telegram_user_id:
         raise HTTPException(status_code=401, detail="telegram_user_missing")
 
-    bot_kind = normalize_telegram_bot_kind(verified.get("botKind")) or normalize_telegram_bot_kind(hint) or "customer"
+    single_bot = single_telegram_bot_enabled()
+    bot_kind = None if single_bot else (normalize_telegram_bot_kind(verified.get("botKind")) or "customer")
     profile = upsert_telegram_customer_profile(user, bot_kind=bot_kind)
     customer_id = str(profile.get("id") or f"tg-{telegram_user_id}")
 
-    if str(profile.get("preferredRole") or "") != bot_kind:
+    if bot_kind and str(profile.get("preferredRole") or "") != bot_kind:
         profile = update_customer_profile(customer_id, {"preferredRole": bot_kind}) or profile
-    preferred_role = bot_kind
+    account = build_user_account_status(customer_id)
+    # In single-bot mode only the stored account state can select a signed role.
+    preferred_role = bot_kind or ("provider" if account["providerRegistered"] and (
+        account["preferredRole"] == "provider" or not account["clientRegistered"]
+    ) else "customer")
 
     # Customer bearer only — never issue provider permissions from Telegram identity alone.
     session = issue_browser_login("customer", customer_id, configured_customer_secret())
     session["customerId"] = customer_id
     session["profile"] = profile
     session["customerIdentity"] = profile.get("customerIdentity")
-    session["account"] = build_user_account_status(customer_id)
+    session["account"] = account
     session["preferredRole"] = preferred_role
-    session["telegramBotKind"] = bot_kind
-    if bot_kind == "provider":
+    if bot_kind:
+        session["telegramBotKind"] = bot_kind
+    if preferred_role == "provider":
         session["providerAccount"] = _provider_account_summary(customer_id, profile)
     set_browser_session(response, session)
     return session

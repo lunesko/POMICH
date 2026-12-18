@@ -29,9 +29,9 @@ const providerErrorMessages: Record<string, string> = {
   invalid_channel: 'Невірний канал підтвердження.',
   telegram_unavailable: 'Telegram недоступний. Спробуйте email.',
   telegram_not_linked:
-    'Відкрийте @pomich_ua_bot або @pomich_help_bot, надішліть /start. Код прийде в той самий бот — це підтвердження телефону, не нова реєстрація.',
+    'Відкрийте Telegram-бота за посиланням на екрані та натисніть «Старт». Код підтверджує телефон, а не створює новий профіль.',
   telegram_contact_required:
-    'Відкрийте @pomich_ua_bot, надішліть /phone і натисніть «Поділитися номером». Номер має збігатися з введеним. Потім натисніть «Надіслати код» ще раз.',
+    'Відкрийте бота за посиланням на екрані та натисніть «Поділитися номером». Поверніться й надішліть код ще раз.',
   email_missing: 'Введіть email для підтвердження.',
   invalid_phone: 'Невірний номер телефону.',
   customer_not_found: 'Акаунт з цим номером не знайдено. Зареєструйтеся або перевірте номер.',
@@ -40,7 +40,7 @@ const providerErrorMessages: Record<string, string> = {
   code_expired: 'Код прострочено. Надішліть новий.',
   code_invalid: 'Невірний код. Перевірте та спробуйте ще раз.',
   invalid_code_format: 'Код має містити 6 цифр.',
-  telegram_send_failed: 'Не вдалося надіслати код у Telegram. Спробуйте ще раз або напишіть /start у @pomich_ua_bot чи @pomich_help_bot.',
+  telegram_send_failed: 'Не вдалося надіслати код. Відкрийте Telegram-бота за посиланням на екрані, натисніть «Старт» і спробуйте ще раз.',
   phone_already_registered: 'Цей номер уже зареєстровано. Увійдіть за номером або використайте інший.',
   REVIEW_ALREADY_SUBMITTED: 'Оцінку вже збережено.',
   ORDER_NOT_COMPLETED: 'Оцінку можна залишити лише після завершення заявки.',

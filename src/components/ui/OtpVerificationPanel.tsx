@@ -1,3 +1,4 @@
+import { customerTelegramUsername } from "../../lib/telegramBotLinks"
 import { useEffect, useMemo, useState } from "react"
 
 import {
@@ -45,7 +46,7 @@ export function OtpVerificationPanel({
   isTelegram = false,
   phone,
   compact = false,
-  telegramBotUsername = "pomich_ua_bot",
+  telegramBotUsername = customerTelegramUsername(),
   telegramBotKind,
   verifiedActionLabel = "Продовжити",
   onVerified,

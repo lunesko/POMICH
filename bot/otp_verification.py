@@ -206,13 +206,17 @@ def _delete_otp_message(chat_id: str, message_id: int, *, kind: str) -> None:
 
 
 def _delete_stored_otp_telegram_message(record: Dict[str, Any]) -> None:
-    from bot.telegram_config import normalize_telegram_bot_kind
+    from bot.telegram_config import normalize_telegram_bot_kind, single_telegram_bot_enabled, telegram_otp_transport_id
 
     chat_id = record.get("telegramChatId")
     message_id = record.get("telegramMessageId")
     kind = normalize_telegram_bot_kind(str(record.get("telegramBotKind") or ""))
     if chat_id is None or message_id is None or not kind:
         return
+    stored_transport = record.get("telegramTransportId")
+    if stored_transport or single_telegram_bot_enabled():
+        if not stored_transport or stored_transport != telegram_otp_transport_id(kind):
+            return
     thread = threading.Thread(
         target=_delete_otp_message,
         args=(str(chat_id), int(message_id)),
@@ -251,6 +255,8 @@ def _telegram_chat_id_for_customer(
     phone: Optional[str] = None,
     customer_store_path: Optional[Path] = None,
 ) -> Optional[str]:
+    from bot.telegram_config import single_telegram_bot_enabled
+
     if str(customer_id).startswith("tg-"):
         return str(customer_id)[3:]
     verification = profile.get("verification") if isinstance(profile.get("verification"), dict) else {}
@@ -271,7 +277,7 @@ def _telegram_chat_id_for_customer(
                 if str(row.get("id") or "").startswith("tg-")
                 and digits and _normalize_ukraine_phone_digits(str(row.get("telegramContactPhone") or "")) == digits
             }
-            if matches:
+            if matches or single_telegram_bot_enabled():
                 return next(iter(matches)) if len(matches) == 1 else None
         return find_telegram_user_id_by_phone(lookup_phone, customer_store_path)
     return None
@@ -299,6 +305,10 @@ def telegram_contact_required() -> bool:
 
     On by default in production; POMICH_OTP_REQUIRE_TELEGRAM_CONTACT=0 disables it.
     """
+    from bot.telegram_config import single_telegram_bot_enabled
+
+    if single_telegram_bot_enabled():
+        return True
     raw = (os.getenv("POMICH_OTP_REQUIRE_TELEGRAM_CONTACT") or "").strip().lower()
     if raw:
         return raw in {"1", "true", "yes", "on"}
@@ -359,6 +369,8 @@ def _deliver_telegram_otp_and_record(
     preferred_kind: str | None = None,
     store_path: Optional[Path] = None,
 ) -> None:
+    from bot.telegram_config import telegram_otp_transport_id
+
     def _invalidate_undelivered_code(reason: str) -> None:
         """Drop orphan hashes so confirm cannot succeed when Telegram never delivered."""
         with _otp_transaction(store_path):
@@ -410,6 +422,7 @@ def _deliver_telegram_otp_and_record(
         record["telegramChatId"] = str(chat_id)
         record["telegramMessageId"] = message_id
         record["telegramBotKind"] = bot_kind
+        record["telegramTransportId"] = telegram_otp_transport_id(bot_kind)
         store[customer_id] = record
         _save_otp_store(store, otp_path)
     _schedule_otp_message_deletion(str(chat_id), message_id, OTP_TTL_SECONDS, kind=bot_kind)
@@ -518,6 +531,16 @@ def _record_matches_destination(
     return False
 
 
+def _otp_on_current_transport(record: Dict[str, Any], kind: str) -> bool:
+    from bot.telegram_config import normalize_telegram_bot_kind, single_telegram_bot_enabled, telegram_otp_transport_id
+
+    normalized = normalize_telegram_bot_kind(kind)
+    stored = record.get("telegramTransportId")
+    if stored or single_telegram_bot_enabled():
+        return bool(stored and normalized and stored == telegram_otp_transport_id(normalized))
+    return True
+
+
 def _find_live_otp_for_destination(
     store: Dict[str, Any],
     now: datetime,
@@ -535,6 +558,8 @@ def _find_live_otp_for_destination(
         ):
             continue
         if telegram_bot_kind and (record.get("channel") != "telegram" or record.get("telegramBotKind") != telegram_bot_kind):
+            continue
+        if telegram_bot_kind and not _otp_on_current_transport(record, telegram_bot_kind):
             continue
         if _record_has_valid_code(record, now):
             return record
@@ -704,7 +729,10 @@ def send_customer_verification_code(
         reusable = (
             live_record
             and record.get("channel") == normalized_channel
-            and (normalized_channel != "telegram" or record.get("telegramBotKind") == telegram_bot_kind)
+            and (normalized_channel != "telegram" or (
+                record.get("telegramBotKind") == telegram_bot_kind
+                and _otp_on_current_transport(record, telegram_bot_kind)
+            ))
         )
         send_history = record.get("sendHistory") if isinstance(record.get("sendHistory"), list) else []
         recent_sends = []
@@ -751,7 +779,7 @@ def send_customer_verification_code(
             if not telegram_chat_id:
                 raise OtpVerificationError(
                     "telegram_not_linked",
-                    f"telegram user id not linked; start {'@pomich_help_bot' if telegram_bot_kind == 'provider' else '@pomich_ua_bot'} with the same phone",
+                    "telegram user id not linked; open the Telegram bot and share your own number",
                 )
             if telegram_contact_required():
                 from bot.order_store import telegram_contact_phone_digits
@@ -846,7 +874,10 @@ def send_customer_verification_code(
         }
         if normalized_channel == "telegram" and telegram_chat_id:
             record["telegramChatId"] = str(telegram_chat_id)
+            from bot.telegram_config import telegram_otp_transport_id
+
             record["telegramBotKind"] = telegram_bot_kind
+            record["telegramTransportId"] = telegram_otp_transport_id(telegram_bot_kind)
         store[customer_id] = record
         _save_otp_store(store, otp_path)
 

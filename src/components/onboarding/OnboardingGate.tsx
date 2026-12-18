@@ -1,3 +1,4 @@
+import { customerTelegramUsername } from "../../lib/telegramBotLinks"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import {
@@ -798,7 +799,7 @@ export default function OnboardingGate({ skip, startAtRoleSelect, loginMode = fa
           <div className="pomich-header-subtitle">
             {telegramContext.isTelegram
               ? "Профіль уже є — лише код з цього чату, без нової реєстрації"
-              : "Профіль уже є — код один раз з @pomich_ua_bot, не реєстрація"}
+              : `Профіль уже є — код один раз з @${customerTelegramUsername()}, не реєстрація`}
           </div>
         </FormHeader>
         <div style={{ flex: 1, overflow: "auto" }} className="pomich-form-scroll">

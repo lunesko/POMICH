@@ -1,3 +1,4 @@
+import { customerTelegramUsername } from "../../lib/telegramBotLinks"
 import Icon from "../ui/Icon"
 import { useEffect, useState } from "react"
 
@@ -58,7 +59,7 @@ function isOtpSendLimitError(error: unknown): boolean {
 }
 
 export default function ClientLoginScreen({ role = "customer", saving, error: externalError, onSubmit, onRegister, onBack }: ClientLoginScreenProps) {
-  const botUsername = role === "provider" ? "pomich_help_bot" : "pomich_ua_bot"
+  const botUsername = role === "provider" ? "pomich_help_bot" : customerTelegramUsername()
   const [rememberMe, setRememberMe] = useState(false)
   const [phone, setPhone] = useState("")
   const [code, setCode] = useState("")
@@ -167,7 +168,7 @@ export default function ClientLoginScreen({ role = "customer", saving, error: ex
       return
     }
     if (code.trim().length !== 6) {
-      setError("Введіть 6-значний код з @pomich_ua_bot.")
+      setError(`Введіть 6-значний код з @${botUsername}.`)
       return
     }
     setError(undefined)
