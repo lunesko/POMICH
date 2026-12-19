@@ -19,4 +19,11 @@ describe("service reference artwork", () => {
     const { getByRole } = render(<button><ServiceArtwork service="wheel" />Шиномонтаж</button>)
     expect(getByRole("button", { name: "Шиномонтаж" })).toBeInTheDocument()
   })
+
+  it("uses a CSS-safe SVG filter id for the sprite mask", () => {
+    const { container } = render(<ServiceArtwork service="tow" />)
+    const filter = container.querySelector("filter")
+    expect(filter?.id).toMatch(/^pomich-artwork-[A-Za-z0-9_-]+$/)
+    expect((container.firstElementChild as HTMLElement).style.filter.replace(/["']/g, "")).toBe(`url(#${filter?.id})`)
+  })
 })

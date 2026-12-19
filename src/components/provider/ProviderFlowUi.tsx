@@ -15,25 +15,12 @@ export const providerStatusConfirmations = {
   cancelled: { title: "Скасувати заявку?", description: "Клієнт одразу побачить скасування та отримає сповіщення.", confirmLabel: "Скасувати заявку", cancelLabel: "Продовжити роботу", danger: true },
 } as const
 
-export function SheetHeading({ title, subtitle }: { title: string; subtitle?: string }) {
-  return (
-    <div>
-      <div style={{ fontSize: 22, fontWeight: 950, color: DARK, letterSpacing: "-0.03em" }}>{title}</div>
-      {subtitle ? <div style={{ marginTop: 6, color: MUTED, fontWeight: 700, fontSize: 13, lineHeight: 1.35 }}>{subtitle}</div> : null}
-    </div>
-  )
-}
-
 export const BRAND = "var(--pomich-brand)"
 export const DARK = "var(--pomich-text)"
-export const BG = "var(--pomich-bg)"
 export const BORDER = "var(--pomich-border)"
 export const MUTED = "var(--pomich-muted)"
-export const SUBTLE = "var(--pomich-subtle)"
 export const CARD = "var(--pomich-card-bg)"
 export const SELECTED = "var(--pomich-selected-bg)"
-export const SURFACE_TONE = "var(--pomich-service-tone-default)"
-export const GHOST = "var(--pomich-ghost-bg)"
 
 export function resolveSessionProviderId(session: { providerId?: string; subjectId?: string }, fallback: string) {
   return String(session.providerId || session.subjectId || fallback).trim() || fallback
@@ -95,7 +82,19 @@ export function CustomerOrderCard({ order }: { order?: OrderResponse }) {
 export function CustomerContact({ order }: { order?: OrderResponse }) {
   const identity = order?.customerIdentity
   const url = identity?.type === "telegram" ? telegramContactUrl(identity.username) : undefined
-  return url ? <SecondaryButton label="Чат із клієнтом" onClick={() => openTelegramContact(url)} /> : null
+  const phone = order?.customerPhone?.trim()
+  if (!url && !phone) return null
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: phone && url ? "1fr 1fr" : "1fr", gap: 10 }}>
+      {phone ? (
+        <SecondaryButton
+          label={<><Icon name="phone" size={18} /> Подзвонити клієнту</>}
+          onClick={() => { window.location.href = `tel:${phone}` }}
+        />
+      ) : null}
+      {url ? <SecondaryButton label="Чат із клієнтом" onClick={() => openTelegramContact(url)} /> : null}
+    </div>
+  )
 }
 
 export function ScreenLayout({ children, footer, className = "" }: { children: React.ReactNode; footer?: React.ReactNode; className?: string }) {

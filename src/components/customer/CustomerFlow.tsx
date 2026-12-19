@@ -236,13 +236,6 @@ export default function CustomerFlow({
   }
 
   const ensureCustomerSession = async () => {
-    if (telegramContext.initData) {
-      const resolved = await resolveCustomerAuthSession(telegramContext)
-      setCustomerId(resolved.customerId)
-      setCustomerAccessToken(resolved.token)
-      if (resolved.profile) setCustomerProfile(resolved.profile)
-      return { customerId: resolved.customerId, token: resolved.token }
-    }
     const resolved = await resolveCustomerAuthSession(telegramContext)
     setCustomerId(resolved.customerId)
     setCustomerAccessToken(resolved.token)
@@ -897,7 +890,9 @@ export default function CustomerFlow({
     setCancelling(true)
     setCancelError(undefined)
     try {
-      const cancelledOrder = await cancelOrderRequest(orderId, customerAuthToken)
+      // After reload the bearer lives only in memory until cookie/session restore finishes.
+      const token = customerAuthToken || (await ensureCustomerSession()).token
+      const cancelledOrder = await cancelOrderRequest(orderId, token)
       setCurrentOrder(cancelledOrder)
       userInitiatedCancelRef.current = true
       setStatus("cancelled")
@@ -922,7 +917,8 @@ export default function CustomerFlow({
     setCancelling(true)
     setCancelError(undefined)
     try {
-      await cancelOrderRequest(orderId, customerAuthToken)
+      const token = customerAuthToken || (await ensureCustomerSession()).token
+      await cancelOrderRequest(orderId, token)
       userInitiatedCancelRef.current = true
       clearActiveOrder()
       setOrderId(undefined)
@@ -943,7 +939,11 @@ export default function CustomerFlow({
 
   const retryOrderDispatch = useCallback(() => {
     if (!orderId) return
-    retryDispatch(orderId, customerAuthToken)
+    const sendRetry = async () => {
+      const token = customerAuthToken || (await ensureCustomerSession()).token
+      return retryDispatch(orderId, token)
+    }
+    sendRetry()
       .then((order) => {
         setCurrentOrder(order)
         setStatus(normalizeOrderStatus(order.status))
@@ -993,7 +993,8 @@ export default function CustomerFlow({
     setPriceConfirming(true)
     setPriceConfirmError(undefined)
     try {
-      const order = await confirmOrderPrice(orderId, customerAuthToken)
+      const token = customerAuthToken || (await ensureCustomerSession()).token
+      const order = await confirmOrderPrice(orderId, token)
       setCurrentOrder(order)
       const nextStatus = normalizeOrderStatus(order.status)
       setStatus(nextStatus)

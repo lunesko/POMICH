@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { acceptProviderOffer, createProviderAccountSession, createProviderSession, createSelfProviderSession, restoreBrowserSession, declineProviderOffer, getCustomerProfile, getOrder, getProviderOffers, getProviderOrders, getProviderProfile, getNearbyMapOrders, messageFromFetchError, retryDispatch, setUserPreferredRole, submitOrderReview, updateProviderOrderStatus, updateProviderPresence, updateProviderProfile, ApiRequestError, type AuthSession, type CustomerProfile, type DispatchOffer, type MapRequestPin, type OrderResponse, type ProviderAvailability } from "../../api/client"
+import { acceptProviderOffer, createProviderAccountSession, createProviderSession, createSelfProviderSession, restoreBrowserSession, declineProviderOffer, getCustomerProfile, getOrder, getProviderOffers, getProviderOrders, getProviderProfile, getNearbyMapOrders, messageFromFetchError, requestProviderOrderOffer, setUserPreferredRole, submitOrderReview, updateProviderOrderStatus, updateProviderPresence, updateProviderProfile, ApiRequestError, type AuthSession, type CustomerProfile, type DispatchOffer, type MapRequestPin, type OrderResponse, type ProviderAvailability } from "../../api/client"
 import { isWithinUkraineServiceArea } from "../../lib/pomichDomain"
 import { RideScreen } from "../layout/RideScreen"
 import { DEFAULT_SERVICE_RADIUS_KM, PROVIDER_START, services, getActiveProviderId, toServiceKeys, composePartnerVehicle, emptyPartnerRegistrationForm, hydratePartnerVehicleFromProfile, isProviderPhoneVerified, partnerVehicleSelectionIsComplete, resolvePartnerVehicleMake, type PartnerRegistrationForm, type Point } from "../../lib/constants"
@@ -1079,7 +1079,7 @@ export default function ProviderFlow({
       setOfferError(undefined)
       try {
         const session = await ensureProviderSession()
-        await retryDispatch(selectedRequestPin.id)
+        await requestProviderOrderOffer(session.providerId, selectedRequestPin.id, session.token)
         const offers = await getProviderOffers(session.providerId, session.token)
         setIncomingOffers(Array.isArray(offers) ? offers : [])
         offer = offers.find((item) => item.orderId === selectedRequestPin.id)

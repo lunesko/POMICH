@@ -15,7 +15,7 @@ export default function ServiceArtwork({ service, className }: {
   service: ServiceKey
   className?: string
 }) {
-  const filterId = useId()
+  const filterId = `pomich-artwork-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   return (
     <span
       aria-hidden="true"
