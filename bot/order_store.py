@@ -793,7 +793,10 @@ def enrich_order_for_client(
             if name:
                 payload["customerName"] = name
 
-    resolved_identity = _resolve_order_customer_chat_identity(payload, customer_profile, customer_store_path)
+    try:
+        resolved_identity = _resolve_order_customer_chat_identity(payload, customer_profile, customer_store_path)
+    except Exception:
+        resolved_identity = None
     if resolved_identity:
         payload["customerIdentity"] = resolved_identity
 

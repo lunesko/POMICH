@@ -102,6 +102,18 @@ describe("customer failure recovery", () => {
     expect(screen.getByRole("button", { name: "Спробувати ще раз" })).toBeEnabled()
   })
 
+  it("restores the customer session before cancelling a reloaded searching order", async () => {
+    persistActiveOrder("PM-CANCEL-RELOAD", "searching")
+    vi.mocked(getOrder).mockResolvedValue({ id: "PM-CANCEL-RELOAD", status: "searching", createdAt: new Date().toISOString() })
+    vi.mocked(cancelOrder).mockResolvedValue({ id: "PM-CANCEL-RELOAD", status: "cancelled" })
+    session.mockImplementation(() => new Promise(resolve => {
+      window.setTimeout(() => resolve({ customerId: verifiedProfile.id, token: "restored-token", profile: verifiedProfile }), 40)
+    }))
+    render(<CustomerFlow />)
+    fireEvent.click(await screen.findByRole("button", { name: "Скасувати заявку" }))
+    await waitFor(() => expect(cancelOrder).toHaveBeenCalledWith("PM-CANCEL-RELOAD", "restored-token"))
+  })
+
   it("does not start a replacement until cancellation is confirmed by the server", async () => {
     persistActiveOrder("PM-REPLACE", "en_route")
     vi.mocked(getOrder).mockResolvedValue({ id: "PM-REPLACE", status: "en_route", service: "battery", customerCoordinates: { lat: 48.62, lng: 22.28 }, assignedProvider: { id: "p1", name: "Partner", status: "offline", stale: true } })
