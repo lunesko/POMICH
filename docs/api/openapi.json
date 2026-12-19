@@ -5473,6 +5473,92 @@
         ]
       }
     },
+    "/api/providers/{provider_id}/orders/{order_id}/request-offer": {
+      "post": {
+        "description": "Let an eligible nearby partner claim a searching map pin that has no offer yet.",
+        "operationId": "provider_request_order_offer_api_providers__provider_id__orders__order_id__request_offer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-pomich-provider-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Pomich-Provider-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Provider Request Order Offer Api Providers  Provider Id  Orders  Order Id  Request Offer Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Provider Request Order Offer",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/api/providers/{provider_id}/orders/{order_id}/status": {
       "patch": {
         "operationId": "provider_patch_order_status_api_providers__provider_id__orders__order_id__status_patch",

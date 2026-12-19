@@ -214,6 +214,7 @@ export interface OrderResponse {
   customerComment?: string
   customerId?: string
   customerName?: string
+  customerPhone?: string
   customerCoordinates?: {
     lat: number
     lng: number
@@ -1100,6 +1101,20 @@ export async function reviewProviderVerification(providerId: string, payload: { 
   }
 
   return response.json() as Promise<ProviderAvailability>
+}
+
+export async function requestProviderOrderOffer(providerId: string, orderId: string, providerToken?: string) {
+  const response = await fetchApi(`${getBaseUrl()}/providers/${encodeURIComponent(providerId)}/orders/${encodeURIComponent(orderId)}/request-offer`, {
+    method: 'POST',
+    headers: providerHeaders(providerToken),
+  })
+
+  if (!response.ok) {
+    const parsed = await parseApiErrorDetails(response, 'Не вдалося отримати заявку.')
+    throw Object.assign(new Error(parsed.message), { status: response.status, detail: parsed.code ? { code: parsed.code, message: parsed.message } : parsed.message })
+  }
+
+  return response.json() as Promise<DispatchOffer>
 }
 
 export async function getProviderOffers(providerId: string, providerToken?: string) {

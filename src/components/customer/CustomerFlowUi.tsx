@@ -8,14 +8,12 @@ import { etaRangeLabel } from "../../lib/orderReliability"
 import ServiceIcon from "../ui/ServiceIcon"
 import { calculateDistanceKm, ON_SITE_DESTINATION_LABEL, serviceRequiresDestination, type ServiceKey } from "../../lib/pomichDomain"
 import { getProfileChecklist, customerProfileStatusLabel, customerProfileStatusTone, isCustomerProfileComplete, isCustomerVerified, profileChecklistItemStatus, profileChecklistSummary } from "../../lib/customerProfile"
-import { services, getProviderCapabilityLabel, toServiceKeys, providerStatusLabel, verificationLabel, verificationTone, nearbyProvidersFor, distanceToProvider, type Point, type OrderStatus } from "../../lib/constants"
-import { FormFooterBar } from "../layout/FormContainer"
+import { verificationLabel, verificationTone, type Point, type OrderStatus } from "../../lib/constants"
 import { PhoneInput } from "../ui/PhoneInput"
 import { formatLocalPhoneDisplay, nationalDigitsFromPhone, phoneInputValueFromStored, validateUkraineMobilePhone } from "../../lib/ukrainePhone"
 
 export const BRAND = "var(--pomich-brand)"
 export const DARK = "var(--pomich-text)"
-export const BG = "var(--pomich-bg)"
 export const BORDER = "var(--pomich-border)"
 export const MUTED = "var(--pomich-muted)"
 export const SUBTLE = "var(--pomich-subtle)"
@@ -144,17 +142,6 @@ export function ProviderCard({
     </div>
   )
 }
-
-export function ScreenLayout({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) {
-  return (
-    <div className="pomich-themed-shell pomich-screen-layout" style={{ width: "100%", maxWidth: "100%", minWidth: 0, height: "100%", minHeight: "100%", display: "flex", flexDirection: "column", overflowX: "hidden" }}>
-      <div className="pomich-screen-layout__content" style={{ flex: 1, minWidth: 0, overflow: "auto", overflowX: "hidden" }}>{children}</div>
-      {footer ? <FormFooterBar>{footer}</FormFooterBar> : null}
-    </div>
-  )
-}
-
-
 
 export function StepBack({ onBack, hide = false }: { onBack: () => void; hide?: boolean }) {
   if (hide) return null
@@ -312,7 +299,6 @@ export function CustomerTrustPanel({
       if (currentPhoneValid && !nextPhoneValid) next.phone = current.phone
       if (current.name.trim() && !next.name.trim()) next.name = current.name
       if (current.email.trim() && !next.email.trim()) next.email = current.email
-      if (!currentPhoneValid && nextPhoneValid) next.phone = next.phone
       return next
     })
   }, [profile.id, profile.name, profile.phone, profile.email])

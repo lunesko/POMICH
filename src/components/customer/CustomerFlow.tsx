@@ -236,13 +236,6 @@ export default function CustomerFlow({
   }
 
   const ensureCustomerSession = async () => {
-    if (telegramContext.initData) {
-      const resolved = await resolveCustomerAuthSession(telegramContext)
-      setCustomerId(resolved.customerId)
-      setCustomerAccessToken(resolved.token)
-      if (resolved.profile) setCustomerProfile(resolved.profile)
-      return { customerId: resolved.customerId, token: resolved.token }
-    }
     const resolved = await resolveCustomerAuthSession(telegramContext)
     setCustomerId(resolved.customerId)
     setCustomerAccessToken(resolved.token)

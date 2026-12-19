@@ -782,16 +782,109 @@ def enrich_order_for_client(
             payload["acceptedIdleExpiresAt"] = f"{expires_at.isoformat(timespec='seconds')}Z"
 
     customer_id = str(payload.get("customerId") or "").strip()
-    if customer_id and not str(payload.get("customerName") or "").strip():
+    customer_profile: Dict[str, Any] = {}
+    if customer_id:
         try:
-            customer = get_customer_profile(customer_id, customer_store_path)
-            name = str(customer.get("name") or customer.get("displayName") or "").strip()
+            customer_profile = get_customer_profile(customer_id, customer_store_path) or {}
+        except Exception:
+            customer_profile = {}
+        if not str(payload.get("customerName") or "").strip():
+            name = str(customer_profile.get("name") or customer_profile.get("displayName") or "").strip()
             if name:
                 payload["customerName"] = name
-        except Exception:
-            pass
+
+    resolved_identity = _resolve_order_customer_chat_identity(payload, customer_profile, customer_store_path)
+    if resolved_identity:
+        payload["customerIdentity"] = resolved_identity
+
+    assigned_id = str(payload.get("assignedProviderId") or payload.get("partnerId") or "").strip()
+    if assigned_id:
+        phone = str(customer_profile.get("phone") or "").strip()
+        if phone:
+            payload["customerPhone"] = phone
+        else:
+            payload.pop("customerPhone", None)
+    else:
+        payload.pop("customerPhone", None)
 
     return payload
+
+
+def _telegram_customer_chat_identity(
+    profile: Dict[str, Any],
+    customer_id: str = "",
+) -> Optional[Dict[str, Any]]:
+    identity = profile.get("customerIdentity") if isinstance(profile.get("customerIdentity"), dict) else {}
+    username = str(identity.get("username") or profile.get("telegram") or "").strip()
+    telegram_user_id = str(identity.get("telegramUserId") or "").strip()
+    if identity.get("type") == "telegram" and username:
+        resolved = dict(identity)
+        resolved["username"] = username.lstrip("@")
+        if customer_id:
+            resolved["customerId"] = customer_id
+        return resolved
+    if str(profile.get("id") or customer_id).startswith("tg-") and username:
+        resolved_id = str(profile.get("id") or customer_id)
+        return {
+            "type": "telegram",
+            "telegramUserId": telegram_user_id or resolved_id[3:],
+            "username": username.lstrip("@"),
+            "customerId": resolved_id,
+        }
+    return None
+
+
+def _resolve_order_customer_chat_identity(
+    order: Dict[str, Any],
+    customer_profile: Optional[Dict[str, Any]] = None,
+    customer_store_path: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Prefer a verified Telegram username so partners can open chat for guest web orders."""
+    existing = order.get("customerIdentity") if isinstance(order.get("customerIdentity"), dict) else {}
+    existing_username = str(existing.get("username") or "").strip()
+    if existing.get("type") == "telegram" and existing_username:
+        return existing
+
+    customer_id = str(order.get("customerId") or "").strip()
+    profile = customer_profile if isinstance(customer_profile, dict) else {}
+    if not profile and customer_id:
+        try:
+            profile = get_customer_profile(customer_id, customer_store_path) or {}
+        except Exception:
+            profile = {}
+
+    from_profile = _telegram_customer_chat_identity(profile, customer_id)
+    if from_profile:
+        return from_profile
+
+    phone_digits = _customer_profile_phone_digits(profile)
+    contact_digits = _normalize_ukraine_phone_digits(str(profile.get("telegramContactPhone") or ""))
+    targets = {digits for digits in (phone_digits, contact_digits) if digits and len(digits) == 12}
+    if not targets:
+        return existing or None
+
+    matches: List[Dict[str, Any]] = []
+    try:
+        profiles = load_customer_profiles(customer_store_path)
+    except Exception:
+        profiles = []
+    for row in profiles:
+        row_id = str(row.get("id") or "").strip()
+        if not row_id.startswith("tg-"):
+            continue
+        row_phone = _customer_profile_phone_digits(row)
+        row_contact = _normalize_ukraine_phone_digits(str(row.get("telegramContactPhone") or ""))
+        if row_phone not in targets and row_contact not in targets:
+            continue
+        identity = _telegram_customer_chat_identity(row, row_id)
+        if identity:
+            matches.append(identity)
+    if len(matches) == 1:
+        resolved = dict(matches[0])
+        if customer_id:
+            resolved["customerId"] = customer_id
+        return resolved
+    return existing or None
 
 
 def get_order(order_id: str, store_path: Optional[Path] = None, provider_store_path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
@@ -2840,6 +2933,69 @@ def redispatch_searching_orders_for_provider(
             save_offers(offers, offer_path)
 
         return created_order_ids
+
+
+def offer_order_to_provider(
+    provider_id: str,
+    order_id: str,
+    order_store_path: Optional[Path] = None,
+    provider_store_path: Optional[Path] = None,
+    offer_store_path: Optional[Path] = None,
+) -> Optional[Dict[str, Any]]:
+    """Create or return a pending offer so a nearby partner can accept a map pin."""
+    normalized_provider_id = str(provider_id or "").strip()
+    normalized_order_id = str(order_id or "").strip()
+    if not normalized_provider_id or not normalized_order_id:
+        return None
+
+    expire_stale_dispatch(order_store_path=order_store_path, offer_store_path=offer_store_path)
+    provider = get_provider_profile(normalized_provider_id, provider_store_path)
+    if provider is None:
+        return None
+
+    def _pending_for_provider(offers: List[Dict[str, Any]], order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        for offer in offers:
+            if str(offer.get("orderId") or "") != normalized_order_id:
+                continue
+            if str(offer.get("providerId") or "") != normalized_provider_id:
+                continue
+            if str(offer.get("status") or "") == "pending":
+                return _public_offer_payload(offer, order)
+        return None
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if _should_use_sql_runtime(order_store_path, provider_store_path, offer_store_path):
+        with STORE_LOCK:
+            order = sql_get_order(normalized_order_id)
+            if order is None:
+                return None
+            offers = sql_offers_for_order(normalized_order_id)
+            existing = _pending_for_provider(offers, order)
+            if existing:
+                return existing
+            before_ids = {str(offer.get("id")) for offer in offers}
+            if not _try_offer_order_to_provider(order, provider, offers, now):
+                return None
+            proposed = [offer for offer in offers if str(offer.get("id")) not in before_ids]
+            persisted_order, persisted_offers = sql_commit_dispatch_wave(order, proposed)
+            return _pending_for_provider(persisted_offers, persisted_order)
+
+    with STORE_LOCK:
+        order_path = order_store_path or _default_store_path()
+        offer_path = offer_store_path or _default_offer_store_path()
+        orders = load_orders(order_path)
+        offers = load_offers(offer_path)
+        order = next((item for item in orders if str(item.get("id") or "") == normalized_order_id), None)
+        if order is None:
+            return None
+        existing = _pending_for_provider(offers, order)
+        if existing:
+            return existing
+        if not _try_offer_order_to_provider(order, provider, offers, now):
+            return None
+        _write_json_atomic(order_path, orders)
+        save_offers(offers, offer_path)
+        return _pending_for_provider(offers, order)
 
 
 def _offer_error_for_status(status: str) -> DispatchConflict:

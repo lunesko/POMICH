@@ -36,6 +36,7 @@ from bot.order_store import (
     list_orders_for_provider,
     load_providers,
     nearby_searching_orders,
+    offer_order_to_provider,
     review_provider_verification,
     submit_provider_verification,
     update_provider_presence,
@@ -428,6 +429,25 @@ def provider_order_history(
 ) -> list[dict]:
     principal = require_provider_auth(provider_id, x_pomich_provider_token, authorization)
     return list_orders_for_provider(principal.subject_id, limit=limit)
+
+
+@router.post("/providers/{provider_id}/orders/{order_id}/request-offer")
+def provider_request_order_offer(
+    provider_id: str,
+    order_id: str,
+    x_pomich_provider_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """Let an eligible nearby partner claim a searching map pin that has no offer yet."""
+    principal = require_provider_auth(provider_id, x_pomich_provider_token, authorization)
+    provider = get_provider_profile(principal.subject_id)
+    if not provider or not is_provider_profile_complete(provider) or not provider_can_take_orders(provider):
+        raise HTTPException(status_code=403, detail="provider_not_eligible")
+    offer = offer_order_to_provider(principal.subject_id, order_id)
+    if offer is None:
+        raise HTTPException(status_code=409, detail="offer_unavailable")
+    publish_provider_event(principal.subject_id, "offers.changed", {"orderId": order_id, "action": "request"})
+    return offer
 
 
 @router.get("/providers/{provider_id}/offers")
